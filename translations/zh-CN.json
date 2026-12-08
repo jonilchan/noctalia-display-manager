@@ -24,7 +24,7 @@
   "rename_profile": "重命名",
   "delete_profile": "删除",
   "reset": "重置编辑",
-  "preview": "预览更改",
+  "preview": "预览",
   "unmatched": "未匹配的显示器：",
   "revert_in": "即将恢复，剩余",
   "append_to": "在以下文件添加输出配置",
@@ -42,7 +42,8 @@
     "invalid_input": "请为缩放和坐标输入有效的数值",
     "choose_internal": "请指定哪台是内屏",
     "invalid_profile": "请输入未使用的方案名称",
-    "profile_error": "无法保存方案"
+    "profile_error": "无法保存方案",
+    "overlap": "显示器不能重叠"
   },
   "displays": "显示器",
   "arrangement": "布局",
@@ -58,5 +59,8 @@
   "no_enabled": "没有启用的显示器",
   "profile_name": "方案名称",
   "allow_additions": "允许添加输出配置",
-  "no_serial": "无序列号 · 按接口匹配"
+  "no_serial": "无序列号 · 按接口匹配",
+  "identify": "识别",
+  "canvas_unavailable": "拖动布局需要 Python Pillow。下方仍可使用坐标和对齐。",
+  "drag_hint": "拖动显示器调整布局"
 }

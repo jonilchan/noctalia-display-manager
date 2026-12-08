@@ -1,6 +1,6 @@
 id = "jonilchan/noctalia-display-manager"
 name = "Noctalia Display Manager"
-version = "0.2.1"
+version = "0.3.0"
 plugin_api = 43
 author = "jonilchan"
 license = "MIT"
@@ -27,3 +27,16 @@ entry = "service.luau"
 [[shortcut]]
 id = "open"
 entry = "shortcut.luau"
+
+[[layer]]
+id = "identify"
+entry = "identify.luau"
+layer = "overlay"
+output = "all"
+anchors = ["bottom", "right"]
+width = 184
+height = 120
+margins = { bottom = 32, right = 32 }
+keyboard = "none"
+exclusive_zone = 0
+click_through = true

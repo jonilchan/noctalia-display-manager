@@ -3,7 +3,7 @@ local dataDir = noctalia.pluginDataDir()
 local profilePath = dataDir and dataDir .. "/profiles.json"
 local view = {}
 local busy, refreshNeeded = false, false
-local expires = nil
+local expires, identifyUntil = nil, nil
 local profiles = {}
 local profileName = nil
 local savedProfile = nil
@@ -93,6 +93,18 @@ local function sortedKeys(t)
   for key in pairs(t) do table.insert(list, key) end
   table.sort(list)
   return list
+end
+
+local function identify()
+  local labels = {}
+  for number, name in ipairs(sortedKeys(view.detected or {})) do
+    if view.current and view.current[name] and view.current[name].enabled then labels[name] = number end
+  end
+  if next(labels) then
+    noctalia.state.set("identifyDisplays", labels)
+    noctalia.layer.show("identify")
+    identifyUntil = noctalia.nowMs() + 3500
+  end
 end
 
 local function useProfile(which, internal)
@@ -197,7 +209,9 @@ end
 
 noctalia.state.watch("displayCommand", function(request)
   if type(request) ~= "table" then return end
-  if request.action == "profile" then
+  if request.action == "identify" then
+    identify()
+  elseif request.action == "profile" then
     if not busy and not view.pending then useProfile(request.name, request.internal) end
   elseif request.action == "saveProfile" or request.action == "renameProfile" or request.action == "deleteProfile" then
     writeProfiles(request)
@@ -210,6 +224,8 @@ end)
 function onIpc(event, payload)
   if event == "open" then
     noctalia.togglePanel("jonilchan/noctalia-display-manager:panel")
+  elseif event == "identify" then
+    identify()
   elseif event == "refresh" then
     run("view")
   elseif event == "profile" and payload and not busy and not view.pending then
@@ -218,6 +234,10 @@ function onIpc(event, payload)
 end
 
 function update()
+  if identifyUntil and noctalia.nowMs() >= identifyUntil then
+    identifyUntil = nil
+    noctalia.layer.hide("identify")
+  end
   if expires then
     local remaining = math.max(0, expires - os.time())
     if view.pending and view.pending.remaining ~= remaining then

@@ -6,6 +6,9 @@ local revision, sequence = 0, 0
 local opened, approved = false, false
 local localError = nil
 local render
+local canvasDir, canvasError, canvasStarted, canvasProbe
+local canvasMap, dragging
+local width, height = 496, 204
 local tr = noctalia.tr
 local transforms = { "normal", "90", "180", "270" }
 
@@ -48,7 +51,7 @@ local function card(children)
 end
 
 local function iconButton(glyph, tooltip, callback, enabled)
-  return ui.button({ glyph = glyph, tooltip = tooltip, onClick = callback,
+  return ui.button({ key = "toolbar-" .. glyph, glyph = glyph, tooltip = tooltip, onClick = callback,
     enabled = enabled ~= false, variant = "ghost", width = 34, height = 34 })
 end
 
@@ -155,7 +158,7 @@ local function preview()
   send("preview", { payload = edits })
 end
 
-local function diagram(names)
+local function staticDiagram(names)
   local items = {}
   local minX, maxX, maxHeight = math.huge, -math.huge, 0
   for _, name in ipairs(names) do
@@ -208,6 +211,222 @@ local function diagram(names)
   end
   table.insert(bands, ui.row({ align = "start", justify = "center" }, cells))
   return card(bands)
+end
+
+local function arrangementItems(names)
+  local items = {}
+  for number, name in ipairs(names) do
+    local old = view.current[name]
+    local enabled = (draft[name] or {}).enabled
+    if enabled == nil then enabled = old.enabled end
+    local state = enabled and geometry(name)
+    if state and state.x and state.y and math.abs(state.x) < 2^31 and math.abs(state.y) < 2^31 then
+      state.name, state.number = name, number
+      table.insert(items, state)
+    end
+  end
+  return items
+end
+
+local function mapLayout(items)
+  local left, right, top, bottom = math.huge, -math.huge, math.huge, -math.huge
+  local maxWidth, maxHeight = 0, 0
+  for _, item in ipairs(items) do
+    left, right = math.min(left, item.x), math.max(right, item.x + item.width)
+    top, bottom = math.min(top, item.y), math.max(bottom, item.y + item.height)
+    maxWidth, maxHeight = math.max(maxWidth, item.width), math.max(maxHeight, item.height)
+  end
+  local scale = math.min(0.15, (width - 24) / (right - left + maxWidth * 1.8),
+    (height - 24) / (bottom - top + maxHeight * 1.8))
+  return { items = items, scale = scale, x = (width - (left + right) * scale) / 2,
+    y = (height - (top + bottom) * scale) / 2 }
+end
+
+local function writeCanvas(map, moved)
+  if not canvasDir then return false end
+  local function color(role, fallback)
+    return noctalia.getColor(role) or fallback
+  end
+  local items = {}
+  local function add(item)
+    local px = math.round(map.x + item.x * map.scale)
+    local py = math.round(map.y + item.y * map.scale)
+    table.insert(items, {
+      name = item.name, number = item.number, selected = item.name == selected, invalid = item.invalid,
+      x = px, y = py, width = math.round(map.x + (item.x + item.width) * map.scale) - px,
+      height = math.round(map.y + (item.y + item.height) * map.scale) - py,
+    })
+  end
+  for _, item in ipairs(map.items) do
+    if not moved or item.name ~= moved.name then add(item) end
+  end
+  if moved then add(moved) end
+  local payload = noctalia.json.encode({ items = items, colors = {
+    background = color("surface_container", "#252735"), grid = color("outline_variant", "#484b5a"),
+    tile = color("surface", "#20212c"), text = color("on_surface", "#e8e9f3"),
+    selected = color("primary_container", "#46496b"), selected_text = color("on_primary_container", "#ffffff"),
+    primary = color("primary", "#b9c3ff"), error = color("error", "#ffb4ab"),
+  } })
+  if not payload then return false end
+  local nextFrame = canvasDir .. "/layout.next"
+  return noctalia.writeFile(nextFrame, payload) and noctalia.renameFile(nextFrame, canvasDir .. "/layout.json")
+end
+
+local function closeCanvas()
+  if canvasDir then
+    noctalia.removeFile(canvasDir .. "/layout.json")
+    if not canvasStarted then
+      -- The startup helper also owns cleanup of any directory it has been given.
+      noctalia.runAsync({ "rmdir", canvasDir })
+    end
+  end
+  canvasDir, canvasStarted, canvasError, canvasProbe, canvasMap, dragging = nil, nil, nil, nil, nil, nil
+end
+
+local function startCanvas()
+  if canvasDir or canvasProbe or canvasError then return end
+  local runtime = noctalia.getenv("XDG_RUNTIME_DIR")
+  if not runtime then canvasError = true; return end
+  local token = tostring(noctalia.nowMs()) .. "-" .. tostring(math.random(10000, 99999))
+  local directory = runtime .. "/ndm-" .. token
+  canvasProbe = token
+  local helper = noctalia.pluginDir() .. "/canvas.py"
+  if not noctalia.runAsync({ "python3", helper, "--probe" }, function(result)
+    if not opened or canvasProbe ~= token then return end
+    if result.exitCode == 0 and noctalia.mkdirAll(directory) then
+      canvasDir = directory
+    else
+      canvasError = true
+    end
+    render()
+  end) then
+    canvasError = true
+  end
+end
+
+local function overlaps(map, moved)
+  for _, other in ipairs(map.items) do
+    if other.name ~= moved.name and moved.x < other.x + other.width and other.x < moved.x + moved.width
+      and moved.y < other.y + other.height and other.y < moved.y + moved.height then return true end
+  end
+  return false
+end
+
+local function snapped(map, item)
+  local tolerance = 11 / map.scale
+  local xValues, yValues = { item.x }, { item.y }
+  local function near(values, current, candidate)
+    if math.abs(current - candidate) <= tolerance then table.insert(values, candidate) end
+  end
+  for _, other in ipairs(map.items) do
+    if other.name ~= item.name then
+      if item.y <= other.y + other.height + tolerance and other.y <= item.y + item.height + tolerance then
+        near(xValues, item.x, other.x - item.width)
+        near(xValues, item.x, other.x + other.width)
+        near(xValues, item.x, other.x)
+        near(xValues, item.x, other.x + other.width - item.width)
+      end
+      if item.x <= other.x + other.width + tolerance and other.x <= item.x + item.width + tolerance then
+        near(yValues, item.y, other.y - item.height)
+        near(yValues, item.y, other.y + other.height)
+        near(yValues, item.y, other.y)
+        near(yValues, item.y, other.y + other.height - item.height)
+      end
+    end
+  end
+  local best, score = nil, math.huge
+  local candidate = table.clone(item)
+  for xi, x in ipairs(xValues) do
+    for yi, y in ipairs(yValues) do
+      candidate.x, candidate.y = x, y
+      -- Prefer a legal snap, then the shortest adjustment. A raw drop is still legal.
+      local penalty = (xi == 1 and tolerance or 0) + (yi == 1 and tolerance or 0)
+      local cost = math.abs(x - item.x) + math.abs(y - item.y) + penalty
+      if cost < score and not overlaps(map, candidate) then best, score = table.clone(candidate), cost end
+    end
+  end
+  if best then return best end
+  item.invalid = true
+  return item
+end
+
+local function pointerDown(x, y)
+  if view.pending or view.status == "applying" or not canvasMap then return end
+  local map = canvasMap
+  local px, py = tonumber(x) * width, tonumber(y) * height
+  local lx, ly = (px - map.x) / map.scale, (py - map.y) / map.scale
+  for index = #map.items, 1, -1 do
+    local item = map.items[index]
+    if lx >= item.x and lx <= item.x + item.width and ly >= item.y and ly <= item.y + item.height then
+      dragging = { map = map, item = item, px = px, py = py }
+      return
+    end
+  end
+end
+
+local function pointerMove(x, y)
+  if not dragging then return end
+  local drag = dragging
+  local dx, dy = tonumber(x) * width - drag.px, tonumber(y) * height - drag.py
+  if not drag.moved and dx * dx + dy * dy < 16 then return end
+  local moved = table.clone(drag.item)
+  moved.x = math.round(drag.item.x + dx / drag.map.scale)
+  moved.y = math.round(drag.item.y + dy / drag.map.scale)
+  drag.moved = snapped(drag.map, moved)
+  selected = drag.item.name
+  writeCanvas(drag.map, drag.moved)
+end
+
+local function pointerUp(x, y)
+  if not dragging then return end
+  pointerMove(x, y)
+  local drag = dragging
+  dragging = nil
+  localError = nil
+  if drag.moved then
+    if drag.moved.invalid then
+      localError = "overlap"
+    elseif drag.moved.x ~= drag.item.x or drag.moved.y ~= drag.item.y then
+      edit(drag.item.name, "x", drag.moved.x)
+      edit(drag.item.name, "y", drag.moved.y)
+    end
+  end
+  selected, anchor = drag.item.name, nil
+  revision += 1
+  render()
+end
+
+local function pointerCancel()
+  if not dragging then return end
+  local map = dragging.map
+  dragging = nil
+  writeCanvas(map)
+end
+
+local function diagram(names)
+  local items = arrangementItems(names)
+  if #items == 0 then return staticDiagram(names) end
+  startCanvas()
+  if not canvasDir then
+    local fallback = { staticDiagram(names) }
+    if canvasError then table.insert(fallback, muted(tr("canvas_unavailable"))) end
+    return ui.column({ gap = 6 }, fallback)
+  end
+  if not dragging then
+    canvasMap = mapLayout(items)
+    if not writeCanvas(canvasMap) then
+      return ui.column({ gap = 6 }, { staticDiagram(names), muted(tr("canvas_unavailable")) })
+    end
+  end
+  if not canvasStarted then
+    canvasStarted = noctalia.runAsync({ "python3", noctalia.pluginDir() .. "/canvas.py", canvasDir })
+    if not canvasStarted then return staticDiagram(names) end
+  end
+  return ui.column({ align = "center" }, {
+    ui.pixelStream({ key = "display-layout", path = canvasDir .. "/layout.sock",
+      width = width, height = height, radius = 12, onPointerDown = pointerDown,
+      onPointerMove = pointerMove, onPointerUp = pointerUp, onPointerCancel = pointerCancel }),
+  })
 end
 
 local function modeControls(name, output, old, fields)
@@ -264,12 +483,14 @@ local function details(name, names)
         edit(name, "enabled", value == "true"); render()
       end }) }),
   }
-  local children = { section(tr("arrangement"), diagram(names)) }
+  local arrangement = { diagram(names) }
+  if #names > 1 and not canvasError then table.insert(arrangement, muted(tr("drag_hint"))) end
+  local children = { section(tr("arrangement"), ui.column({ gap = 5 }, arrangement)) }
   if #names > 1 then
     local options = {}
-    for _, connector in ipairs(names) do
+    for number, connector in ipairs(names) do
       local live = view.current[connector]
-      table.insert(options, connector .. (live.enabled and "" or " · " .. tr("off")))
+      table.insert(options, number .. "  ·  " .. connector .. (live.enabled and "" or " · " .. tr("off")))
     end
     table.insert(children, field(tr("selected_display"), select(options, (table.find(names, name) or 1) - 1,
       function(i) choose(names[tonumber(i) + 1]) end, 210)))
@@ -408,7 +629,7 @@ render = function()
   end
   local toolbar = {
     ui.glyph({ name = "device-desktop", size = 19, color = "primary" }),
-    ui.label({ text = tr("title"), flexGrow = 1, fontSize = 17, fontWeight = "bold" }),
+    ui.label({ text = tr("title"), flexGrow = 1, maxLines = 1, fontSize = 17, fontWeight = "bold" }),
   }
   if not pending and tab == "displays" then
     local changed = next(draft) ~= nil and not busy
@@ -418,6 +639,10 @@ render = function()
       end))
     end
     table.insert(toolbar, button(tr("preview"), preview, changed, true))
+  end
+  if #names > 0 then
+    table.insert(toolbar, ui.button({ key = "toolbar-identify", text = tr("identify"),
+      controlSize = "sm", variant = "default", enabled = not busy, onClick = function() send("identify") end }))
   end
   table.insert(toolbar, iconButton("refresh", tr("refresh"), function() send("view") end, not busy))
   table.insert(toolbar, iconButton("close", tr("close"), function() panel.close() end))
@@ -429,7 +654,10 @@ render = function()
     for _, name in ipairs({ "displays", "profiles" }) do
       table.insert(tabs, ui.button({ text = tr(name), flexGrow = 1, controlSize = "sm",
         variant = tab == name and "secondary" or "ghost", selected = tab == name,
-        enabled = not busy, onClick = function() tab, localError = name, nil; render() end }))
+        enabled = not busy, onClick = function()
+          if tab == "displays" and name == "profiles" then closeCanvas() end
+          tab, localError = name, nil; render()
+        end }))
     end
     table.insert(layout, row(tabs))
   end
@@ -442,11 +670,13 @@ noctalia.state.watch("displayView", function(value)
   if type(value) ~= "table" then return end
   if value.pending and (not view.pending or view.pending.id ~= value.pending.id) then approved = false end
   if value.pending and not view.pending or view.pending and not value.pending then
+    dragging = nil
     draft = {}; revision += 1
   end
   local dying = {}
   for name in pairs(draft) do if not (value.detected or {})[name] then table.insert(dying, name) end end
   for _, name in ipairs(dying) do draft[name] = nil end
+  if dragging and not (value.detected or {})[dragging.item.name] then dragging = nil end
   view = value
   render()
 end)
@@ -460,6 +690,7 @@ end
 
 function onClose()
   opened = false
+  closeCanvas()
   draft = {}
   revision += 1
 end

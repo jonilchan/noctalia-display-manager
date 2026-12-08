@@ -14,7 +14,10 @@
 | Wait for the systemd user unit after closing the panel and stopping nested Noctalia | Passed. The direct Niri IPC readback showed scale 1 before invoking the helper again |
 | Keep scale 1.25, update the included output block and restart nested Niri | Passed. The restarted compositor reported scale 1.25 |
 | Show the pending preview and countdown in Noctalia | Passed. See the linked countdown screenshot in the README |
-| Render the redesigned arrangement, monitor settings and toolbar with two outputs | Passed in nested Noctalia using fixture IPC data |
+| Render the arrangement with two numbered outputs | Passed in nested Noctalia using fixture IPC data |
+| Drag a display into another display and release | Passed. The overlapping drop left the draft unchanged |
+| Drag the right display below the left display | Passed. A virtual pointer exercised the actual Noctalia control, and the tiles snapped top-to-bottom in the draft |
+| Identify an enabled output | Passed. The native layer displayed the canvas number on the nested Niri output and disappeared after the timeout |
 | Validate a candidate with an output containing both `off` and `scale` | Passed |
 | Apply multi-output commands and resolve profile matches on real hardware | Pending |
 | Exercise monitor hotplug, VRR hardware, and Niri 25.11 | Pending |

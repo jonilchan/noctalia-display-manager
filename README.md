@@ -2,9 +2,9 @@
 
 Manage Niri displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or place displays using logical coordinates. VRR appears on outputs that report support.
 
-![Display Manager with two example outputs in nested Noctalia](panel.png)
+![Display Manager after moving a test display below another](panel.png)
 
-[Preview countdown screenshot](preview.png)
+[Preview countdown](preview.png) · [Identify overlay](identify.png)
 
 ## Plugin
 
@@ -12,13 +12,14 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 - `panel`: display settings, topology and preview confirmation.
 - `open`: control-center shortcut that toggles the panel.
+- `identify`: temporary display number on each enabled output.
 - `service`: listens for output events and manages previews.
 
 ## Requirements
 
 - `niri` 25.11 or newer. Development and nested testing use Niri 26.04.
 - Noctalia 5 with plugin API 43 or newer. Development uses Noctalia 5.6.0.
-- `python3` 3.10 or newer and a working systemd user manager with `systemd-run` and `systemctl`.
+- `python3` 3.10 or newer and a working systemd user manager with `systemd-run` and `systemctl`. Install Python Pillow for the draggable arrangement canvas (for example, `python3-pillow` on Fedora).
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
 
@@ -36,7 +37,7 @@ You can also place the checkout at `$XDG_DATA_HOME/noctalia/plugins/noctalia-dis
 
 ## Usage
 
-In **Displays**, select an output from the arrangement or the selector, edit its settings, and choose **Preview changes** in the toolbar. The **Profiles** tab holds built-in and saved configurations. When aligning displays, positions use logical pixels and the selected direction places the display against the reference output's leading edge. The panel diagram summarizes the currently active layout.
+In **Displays**, select an output from the arrangement or the selector, edit its settings, and choose **Preview** in the toolbar. The **Profiles** tab holds built-in and saved configurations. Drag a numbered display to arrange it. Nearby edges snap together and overlapping drops are rejected. Dragging changes the draft. **Preview** applies it temporarily. **Identify** flashes the same numbers on the physical displays. Positions use logical pixels. Use the coordinate fields or alignment buttons for keyboard editing.
 
 Choose **Keep and save** within 15 seconds to persist the settings. **Restore** reverts the preview immediately. The user timer can restore the session even after closing Noctalia. If the driver or compositor loses IPC, recovery may require a TTY.
 
