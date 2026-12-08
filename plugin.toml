@@ -1,0 +1,27 @@
+id = "jonilchan/noctalia-display-manager"
+name = "Noctalia Display Manager"
+version = "0.2.0"
+plugin_api = 43
+author = "jonilchan"
+license = "MIT"
+icon = "monitor"
+description = "Arrange Niri displays with a timed preview and safe, persistent configuration."
+tags = ["niri", "system", "panel", "service", "shortcut"]
+dependencies = ["niri", "systemd-run", "systemctl", "python3"]
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 620
+height = 650
+placement = "floating"
+position = "center"
+keyboard_focus = "on_demand"
+
+[[service]]
+id = "service"
+entry = "service.luau"
+
+[[shortcut]]
+id = "open"
+entry = "shortcut.luau"

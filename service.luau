@@ -1,0 +1,238 @@
+local helper = noctalia.pluginDir() .. "/display_manager.py"
+local dataDir = noctalia.pluginDataDir()
+local profilePath = dataDir and dataDir .. "/profiles.json"
+local view = {}
+local busy, refreshNeeded = false, false
+local expires = nil
+local profiles = {}
+local profileName = nil
+local savedProfile = nil
+local mismatch = ""
+local profileTopology = nil
+
+if profilePath then
+  local raw = noctalia.readFile(profilePath)
+  if raw then profiles = noctalia.json.decode(raw) or {} end
+end
+
+local function publish()
+  noctalia.state.set("displayView", view)
+end
+
+local run
+run = function(action, payload)
+  if busy then
+    if action == "view" then refreshNeeded = true end
+    return
+  end
+  busy = true
+  if action ~= "view" then
+    view.status = "applying"
+    view.detail = ""
+    publish()
+  end
+  local args = { "python3", helper, action }
+  if payload then table.insert(args, noctalia.json.encode(payload)) end
+  local started = noctalia.runAsync(args, function(result)
+    local fresh = result.exitCode == 0 and noctalia.json.decode(result.stdout or "")
+    busy = false
+    if type(fresh) == "table" then
+      view = fresh
+      if action == "keep" and view.status == "saved" then
+        savedProfile = profileName
+        profileTopology = savedProfile and table.clone(view.detected) or nil
+      end
+      if profileTopology then
+        local changed = {}
+        for name, output in pairs(view.detected) do
+          local prior = profileTopology[name]
+          if not prior or prior.serial ~= output.serial or prior.model ~= output.model or prior.make ~= output.make then
+            table.insert(changed, name)
+          end
+        end
+        for name in pairs(profileTopology) do
+          if not view.detected[name] then table.insert(changed, name) end
+        end
+        table.sort(changed)
+        if #changed > 0 then mismatch = table.concat(changed, ", ") end
+      end
+      if not view.pending then profileName = nil end
+      expires = view.pending and (os.time() + view.pending.remaining) or nil
+    else
+      view.status = "error"
+      view.detail = result.stderr or ""
+      if action ~= "view" then
+        -- Keep the error text while refreshing immediately after a failed action.
+        local message = view.detail
+        busy = true
+        if noctalia.runAsync({ "python3", helper, "view" }, function(updated)
+          busy = false
+          local state = updated.exitCode == 0 and noctalia.json.decode(updated.stdout or "")
+          if type(state) == "table" then view = state end
+          expires = view.pending and (os.time() + view.pending.remaining) or nil
+          view.status, view.detail = "error", message
+          view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
+          publish()
+        end, 25000) then return end
+        busy = false
+      end
+    end
+    view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
+    publish()
+    if refreshNeeded then refreshNeeded = false; run("view") end
+  end, 25000)
+  if not started then
+    busy = false
+    view.status = "error"
+    publish()
+  end
+end
+
+local function sortedKeys(t)
+  local list = {}
+  for key in pairs(t) do table.insert(list, key) end
+  table.sort(list)
+  return list
+end
+
+local function useProfile(which, internal)
+  local detected, current = view.detected or {}, view.current or {}
+  local edits, missing = {}, {}
+  if which == "internal" or which == "external" or which == "extend" then
+    local x = 0
+    if which ~= "extend" and not internal then
+      for _, name in ipairs(sortedKeys(detected)) do
+        if name:sub(1, 3) == "eDP" then internal = name; break end
+      end
+      if not internal then
+        view.status = "choose_internal"; publish(); return
+      end
+    end
+    for _, name in ipairs(sortedKeys(detected)) do
+      local output, old = detected[name], current[name]
+      local enabled = which == "extend" or (which == "internal" and name == internal)
+        or (which == "external" and name ~= internal)
+      edits[name] = { enabled = enabled }
+      if enabled then
+        local mode = output.modes[1]
+        for _, candidate in ipairs(output.modes) do
+          if candidate.is_preferred then mode = candidate; break end
+        end
+        if not old.enabled and not mode then
+          view.status = "error"; view.detail = name .. ": no available mode"; publish(); return
+        end
+        edits[name].x, edits[name].y = x, 0
+        x += old.width or mode.width
+      end
+    end
+  else
+    local profile = profiles[which]
+    if not profile then return end
+    local used = {}
+    for _, entry in pairs(profile) do
+      local candidates = {}
+      if entry.serial and entry.serial ~= "" then
+        for name, output in pairs(detected) do
+          if output.serial == entry.serial and output.make == entry.make and output.model == entry.model then
+            table.insert(candidates, name)
+          end
+        end
+      end
+      local same = detected[entry.connector]
+      local name = #candidates == 1 and candidates[1] or nil
+      if not name and same and same.make == entry.make and same.model == entry.model and same.serial == entry.serial then
+        name = entry.connector
+      end
+      if name and not used[name] then
+        used[name] = true
+        edits[name] = entry.state
+      else
+        table.insert(missing, entry.connector)
+      end
+    end
+    for name in pairs(detected) do if not used[name] then table.insert(missing, name) end end
+  end
+  profileName = which
+  mismatch = table.concat(missing, ", ")
+  run("preview", edits)
+end
+
+local function writeProfiles(request)
+  if not profilePath or busy or view.pending then return end
+  local updated = table.clone(profiles)
+  local name = request.name
+  local old = request.old
+  if request.action == "deleteProfile" then
+    updated[old] = nil
+  elseif type(name) ~= "string" or name:match("^%s*$") or #name > 100
+       or name == "internal" or name == "external" or name == "extend" or (updated[name] and old ~= name) then
+    view.status = "invalid_profile"; publish(); return
+  elseif request.action == "renameProfile" then
+    updated[name] = updated[old]
+    if name ~= old then updated[old] = nil end
+  else
+    local entries = {}
+    for connector, output in pairs(view.detected or {}) do
+      local state = table.clone(view.current[connector])
+      state.width, state.height = nil, nil
+      entries[connector] = { connector = connector, make = output.make, model = output.model,
+        serial = output.serial, state = state }
+    end
+    updated[name] = entries
+  end
+  noctalia.mkdirAll(dataDir)
+  if noctalia.writeFile(profilePath, noctalia.json.encode(updated)) then
+    profiles, view.profiles = updated, updated
+    if request.action == "renameProfile" and savedProfile == old then savedProfile = name end
+    if request.action == "deleteProfile" and savedProfile == old then
+      savedProfile, profileTopology = nil, nil
+      mismatch, view.profileMismatch = "", ""
+    end
+    view.activeProfile = savedProfile
+    publish()
+  else
+    view.status = "profile_error"; publish()
+  end
+end
+
+noctalia.state.watch("displayCommand", function(request)
+  if type(request) ~= "table" then return end
+  if request.action == "profile" then
+    if not busy and not view.pending then useProfile(request.name, request.internal) end
+  elseif request.action == "saveProfile" or request.action == "renameProfile" or request.action == "deleteProfile" then
+    writeProfiles(request)
+  elseif request.action == "preview" or request.action == "view" or request.action == "keep" or request.action == "restore" then
+    if request.action == "preview" then profileName = nil; mismatch = "" end
+    run(request.action, request.payload)
+  end
+end)
+
+function onIpc(event, payload)
+  if event == "open" then
+    noctalia.togglePanel("jonilchan/noctalia-display-manager:panel")
+  elseif event == "refresh" then
+    run("view")
+  elseif event == "profile" and payload and not busy and not view.pending then
+    useProfile(payload)
+  end
+end
+
+function update()
+  if expires then
+    local remaining = math.max(0, expires - os.time())
+    if view.pending and view.pending.remaining ~= remaining then
+      view.pending.remaining = remaining
+      publish()
+    end
+    if remaining == 0 then expires = nil; run("view") end
+  end
+end
+
+noctalia.setUpdateInterval(250)
+-- runStream currently takes a shell string. This command and the retry delay are fixed.
+noctalia.runStream("while command -v niri >/dev/null; do niri msg --json event-stream 2>/dev/null; sleep 2; done",
+  function(line)
+    local event = noctalia.json.decode(line)
+    if type(event) == "table" and event.OutputsChanged then run("view") end
+  end)
+run("view")
