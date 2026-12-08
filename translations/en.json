@@ -24,7 +24,6 @@
   "rename_profile": "Rename",
   "delete_profile": "Delete",
   "reset": "Reset edits",
-  "preview": "Preview",
   "unmatched": "Unmatched displays:",
   "revert_in": "Restoring in",
   "append_to": "Add output blocks to",
@@ -45,7 +44,7 @@
     "profile_error": "Could not save profiles",
     "overlap": "Displays cannot overlap"
   },
-  "displays": "Displays",
+  "displays": "Display Settings",
   "arrangement": "Arrangement",
   "monitor": "Monitor settings",
   "selected_display": "Selected display",
@@ -61,6 +60,11 @@
   "allow_additions": "Allow adding output blocks",
   "no_serial": "No serial number · matched by connector",
   "identify": "Identify",
-  "canvas_unavailable": "Drag layout requires Python Pillow. Coordinates and alignment are available below.",
-  "drag_hint": "Drag displays to arrange them"
+  "canvas_unavailable": "Drag canvas unavailable. Use the coordinates or alignment controls below.",
+  "drag_hint": "Drag displays to arrange them",
+  "apply": "Apply",
+  "apply_hint": "Apply to preview. Confirm to save.",
+  "will_enable": "Will turn on",
+  "will_disable": "Will turn off",
+  "loading_outputs": "Reading displays…"
 }

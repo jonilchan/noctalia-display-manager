@@ -13,7 +13,7 @@ import time
 from PIL import Image, ImageDraw, ImageFont
 
 
-WIDTH, HEIGHT = 496, 204
+WIDTH, HEIGHT = 496, 192
 MESSAGE = struct.Struct("<II")
 BUFFER = struct.Struct("<IIII")
 
@@ -119,6 +119,17 @@ def serve(directory):
             pass
 
 
+def wait_for_socket(directory):
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        if (directory / "layout.sock").is_socket():
+            return True
+        time.sleep(.05)
+    return False
+
+
 if __name__ == "__main__":
+    if sys.argv[1] == "--wait":
+        sys.exit(0 if wait_for_socket(Path(sys.argv[2])) else 1)
     if sys.argv[1] != "--probe":
         serve(Path(sys.argv[1]))

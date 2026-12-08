@@ -24,7 +24,6 @@
   "rename_profile": "重命名",
   "delete_profile": "删除",
   "reset": "重置编辑",
-  "preview": "预览",
   "unmatched": "未匹配的显示器：",
   "revert_in": "即将恢复，剩余",
   "append_to": "在以下文件添加输出配置",
@@ -45,7 +44,7 @@
     "profile_error": "无法保存方案",
     "overlap": "显示器不能重叠"
   },
-  "displays": "显示器",
+  "displays": "显示设置",
   "arrangement": "布局",
   "monitor": "显示器设置",
   "selected_display": "当前显示器",
@@ -61,6 +60,11 @@
   "allow_additions": "允许添加输出配置",
   "no_serial": "无序列号 · 按接口匹配",
   "identify": "识别",
-  "canvas_unavailable": "拖动布局需要 Python Pillow。下方仍可使用坐标和对齐。",
-  "drag_hint": "拖动显示器调整布局"
+  "canvas_unavailable": "拖动画布暂不可用，可以使用下方的坐标或对齐控件。",
+  "drag_hint": "拖动显示器调整布局",
+  "apply": "应用",
+  "apply_hint": "点击应用预览，确认后保存。",
+  "will_enable": "将启用",
+  "will_disable": "将关闭",
+  "loading_outputs": "正在读取显示器…"
 }

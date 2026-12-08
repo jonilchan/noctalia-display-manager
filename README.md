@@ -2,9 +2,9 @@
 
 Manage Niri displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or place displays using logical coordinates. VRR appears on outputs that report support.
 
-![Display Manager after moving a test display below another](panel.png)
+![Arrangement tab with two test displays](panel.png)
 
-[Preview countdown](preview.png) · [Identify overlay](identify.png)
+[Display Settings](settings.png) · [Preview countdown](preview.png) · [Identify overlay](identify.png)
 
 ## Plugin
 
@@ -37,7 +37,11 @@ You can also place the checkout at `$XDG_DATA_HOME/noctalia/plugins/noctalia-dis
 
 ## Usage
 
-In **Displays**, select an output from the arrangement or the selector, edit its settings, and choose **Preview** in the toolbar. The **Profiles** tab holds built-in and saved configurations. Drag a numbered display to arrange it. Nearby edges snap together and overlapping drops are rejected. Dragging changes the draft. **Preview** applies it temporarily. **Identify** flashes the same numbers on the physical displays. Positions use logical pixels. Use the coordinate fields or alignment buttons for keyboard editing.
+Open **Arrangement** to drag the numbered displays or set coordinates and alignment. Edges snap together, and overlapping drops are rejected. **Identify** flashes the same numbers on the physical displays.
+
+Open **Display Settings** to choose an output and edit its mode, refresh rate, scale, rotation, or VRR. The **Profiles** tab holds built-in and saved configurations.
+
+Select **Apply** at the bottom of Arrangement or Display Settings to preview the draft on the physical displays.
 
 Choose **Keep and save** within 15 seconds to persist the settings. **Restore** reverts the preview immediately. The user timer can restore the session even after closing Noctalia. If the driver or compositor loses IPC, recovery may require a TTY.
 

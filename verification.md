@@ -13,6 +13,8 @@
 | Preview scale 1.25 and leave the included KDL unchanged | Passed |
 | Wait for the systemd user unit after closing the panel and stopping nested Noctalia | Passed. The direct Niri IPC readback showed scale 1 before invoking the helper again |
 | Keep scale 1.25, update the included output block and restart nested Niri | Passed. The restarted compositor reported scale 1.25 |
+| Click Apply followed by Keep and save in the panel | Passed with pointer input on nested Niri. Apply changed the live position and left the included KDL unchanged. Keep and save wrote the position into the included file |
+| Open the separate Display Settings tab on a two-output fixture | Passed. All monitor controls fit above Apply, and a pointer click toggled VRR in the draft |
 | Show the pending preview and countdown in Noctalia | Passed. See the linked countdown screenshot in the README |
 | Render the arrangement with two numbered outputs | Passed in nested Noctalia using fixture IPC data |
 | Drag a display into another display and release | Passed. The overlapping drop left the draft unchanged |

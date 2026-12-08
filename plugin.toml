@@ -1,6 +1,6 @@
 id = "jonilchan/noctalia-display-manager"
 name = "Noctalia Display Manager"
-version = "0.3.0"
+version = "0.3.1"
 plugin_api = 43
 author = "jonilchan"
 license = "MIT"
@@ -13,8 +13,7 @@ dependencies = ["niri", "systemd-run", "systemctl", "python3"]
 id = "panel"
 entry = "panel.luau"
 width = 568
-height = "content"
-max_height = 650
+height = 640
 placement = "floating"
 position = "center"
 keyboard_focus = "on_demand"

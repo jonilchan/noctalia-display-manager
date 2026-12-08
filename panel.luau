@@ -1,14 +1,14 @@
 local view, draft = {}, {}
 local selected, anchor, profile = nil, nil, nil
 local profileName, chosenInternal = "", nil
-local tab = "displays"
+local tab = "arrangement"
 local revision, sequence = 0, 0
 local opened, approved = false, false
 local localError = nil
 local render
-local canvasDir, canvasError, canvasStarted, canvasProbe
+local canvasDir, canvasError, canvasStarted, canvasReady, canvasProbe
 local canvasMap, dragging
-local width, height = 496, 204
+local width, height = 496, 192
 local tr = noctalia.tr
 local transforms = { "normal", "90", "180", "270" }
 
@@ -280,7 +280,8 @@ local function closeCanvas()
       noctalia.runAsync({ "rmdir", canvasDir })
     end
   end
-  canvasDir, canvasStarted, canvasError, canvasProbe, canvasMap, dragging = nil, nil, nil, nil, nil, nil
+  canvasDir, canvasStarted, canvasReady, canvasError, canvasProbe = nil, nil, nil, nil, nil
+  canvasMap, dragging = nil, nil
 end
 
 local function startCanvas()
@@ -407,7 +408,7 @@ local function diagram(names)
   local items = arrangementItems(names)
   if #items == 0 then return staticDiagram(names) end
   startCanvas()
-  if not canvasDir then
+  if not canvasDir or canvasError then
     local fallback = { staticDiagram(names) }
     if canvasError then table.insert(fallback, muted(tr("canvas_unavailable"))) end
     return ui.column({ gap = 6 }, fallback)
@@ -419,9 +420,18 @@ local function diagram(names)
     end
   end
   if not canvasStarted then
-    canvasStarted = noctalia.runAsync({ "python3", noctalia.pluginDir() .. "/canvas.py", canvasDir })
-    if not canvasStarted then return staticDiagram(names) end
+    local directory = canvasDir
+    local helper = noctalia.pluginDir() .. "/canvas.py"
+    canvasStarted = noctalia.runAsync({ "python3", helper, directory }) and
+      noctalia.runAsync({ "python3", helper, "--wait", directory }, function(result)
+        if not opened or canvasDir ~= directory then return end
+        canvasReady = result.exitCode == 0
+        canvasError = not canvasReady
+        render()
+      end, 3500)
+    if not canvasStarted then canvasError = true end
   end
+  if not canvasReady then return staticDiagram(names) end
   return ui.column({ align = "center" }, {
     ui.pixelStream({ key = "display-layout", path = canvasDir .. "/layout.sock",
       width = width, height = height, radius = 12, onPointerDown = pointerDown,
@@ -466,52 +476,31 @@ local function modeControls(name, output, old, fields)
   }
 end
 
-local function details(name, names)
-  local output, old = view.detected[name], view.current[name]
+local function displaySelector(name, names)
+  local options = {}
+  for number, connector in ipairs(names) do
+    local live = view.current[connector]
+    local enabled = (draft[connector] or {}).enabled
+    local suffix = ""
+    if enabled ~= nil and enabled ~= live.enabled then
+      suffix = " · " .. tr(enabled and "will_enable" or "will_disable")
+    elseif not live.enabled then
+      suffix = " · " .. tr("off")
+    end
+    table.insert(options, number .. "  ·  " .. connector .. suffix)
+  end
+  return field(tr("selected_display"), select(options, (table.find(names, name) or 1) - 1,
+    function(i) choose(names[tonumber(i) + 1]) end, 210))
+end
+
+local function arrangementPage(name, names)
+  local old = view.current[name]
   local fields = draft[name] or {}
   local enabled = if fields.enabled == nil then old.enabled else fields.enabled
-  local identity = {}
-  if output.make and output.make ~= "" then table.insert(identity, output.make) end
-  if output.model and output.model ~= "" then table.insert(identity, output.model) end
-  if output.serial and output.serial ~= "" then table.insert(identity, output.serial) end
-  local identityText = #identity > 0 and table.concat(identity, " · ") or tr("unknown")
-  local settings = {
-    row({ ui.glyph({ name = "device-desktop", size = 20, color = "primary" }),
-      ui.column({ flexGrow = 1, gap = 2, tooltip = not output.serial and tr("no_serial") or nil },
-        { label(name), muted(identityText) }),
-      ui.toggle({ checked = enabled, onChange = function(value)
-        edit(name, "enabled", value == "true"); render()
-      end }) }),
-  }
   local arrangement = { diagram(names) }
   if #names > 1 and not canvasError then table.insert(arrangement, muted(tr("drag_hint"))) end
-  local children = { section(tr("arrangement"), ui.column({ gap = 5 }, arrangement)) }
-  if #names > 1 then
-    local options = {}
-    for number, connector in ipairs(names) do
-      local live = view.current[connector]
-      table.insert(options, number .. "  ·  " .. connector .. (live.enabled and "" or " · " .. tr("off")))
-    end
-    table.insert(children, field(tr("selected_display"), select(options, (table.find(names, name) or 1) - 1,
-      function(i) choose(names[tonumber(i) + 1]) end, 210)))
-  end
-  if enabled then
-    for _, control in ipairs(modeControls(name, output, old, fields)) do table.insert(settings, control) end
-    table.insert(settings, field(tr("scale"), input("scale", fields.scale or old.scale or 1,
-      function(value) edit(name, "scale", value); render() end, 104)))
-    local angle = table.find(transforms, fields.transform or old.transform or "normal")
-    if angle then
-      table.insert(settings, field(tr("rotation"), select({ "0°", "90°", "180°", "270°" }, angle - 1,
-        function(i) edit(name, "transform", transforms[tonumber(i) + 1]); render() end, 104)))
-    end
-    if output.vrr_supported then
-      local vrr = if fields.vrr == nil then old.vrr else fields.vrr
-      table.insert(settings, field(tr("vrr"), ui.toggle({ checked = vrr == true, onChange = function(value)
-        edit(name, "vrr", value == "true"); render()
-      end })))
-    end
-  end
-  table.insert(children, section(tr("monitor"), card(settings)))
+  local children = { ui.column({ gap = 5 }, arrangement) }
+  if #names > 1 then table.insert(children, displaySelector(name, names)) end
   if enabled then
     local pos = row({ label("X"), input("x", fields.x or positionX(old), function(value) edit(name, "x", value); render() end, 84),
       label("Y"), input("y", fields.y or old.y or 0, function(value) edit(name, "y", value); render() end, 84) })
@@ -535,6 +524,45 @@ local function details(name, names)
     end
     table.insert(children, section(tr("position"), card(placement)))
   end
+  return children
+end
+
+local function settingsPage(name, names)
+  local output, old = view.detected[name], view.current[name]
+  local fields = draft[name] or {}
+  local enabled = if fields.enabled == nil then old.enabled else fields.enabled
+  local identity = {}
+  if output.make and output.make ~= "" then table.insert(identity, output.make) end
+  if output.model and output.model ~= "" then table.insert(identity, output.model) end
+  if output.serial and output.serial ~= "" then table.insert(identity, output.serial) end
+  local identityText = #identity > 0 and table.concat(identity, " · ") or tr("unknown")
+  local settings = {
+    row({ ui.glyph({ name = "device-desktop", size = 20, color = "primary" }),
+      ui.column({ flexGrow = 1, gap = 2, tooltip = not output.serial and tr("no_serial") or nil },
+        { label(name), muted(identityText) }),
+      ui.toggle({ checked = enabled, onChange = function(value)
+        edit(name, "enabled", value == "true"); render()
+      end }) }),
+  }
+  if enabled then
+    for _, control in ipairs(modeControls(name, output, old, fields)) do table.insert(settings, control) end
+    table.insert(settings, field(tr("scale"), input("scale", fields.scale or old.scale or 1,
+      function(value) edit(name, "scale", value); render() end, 104)))
+    local angle = table.find(transforms, fields.transform or old.transform or "normal")
+    if angle then
+      table.insert(settings, field(tr("rotation"), select({ "0°", "90°", "180°", "270°" }, angle - 1,
+        function(i) edit(name, "transform", transforms[tonumber(i) + 1]); render() end, 104)))
+    end
+    if output.vrr_supported then
+      local vrr = if fields.vrr == nil then old.vrr else fields.vrr
+      table.insert(settings, field(tr("vrr"), ui.toggle({ checked = vrr == true, onChange = function(value)
+        edit(name, "vrr", value == "true"); render()
+      end })))
+    end
+  end
+  local children = {}
+  if #names > 1 then table.insert(children, displaySelector(name, names)) end
+  table.insert(children, section(tr("monitor"), card(settings)))
   return children
 end
 
@@ -610,13 +638,15 @@ render = function()
           onChange = function(value) approved = value == "true"; render() end })) }))
     end
   elseif #names == 0 then
-    table.insert(children, card({ label(tr("no_outputs")) }))
+    table.insert(children, card({ label(tr(view.detected and "no_outputs" or "loading_outputs")) }))
   elseif busy then
     table.insert(children, card({ label(tr("status.applying")) }))
   elseif tab == "profiles" then
     table.insert(children, profiles(names))
+  elseif tab == "displays" then
+    children = settingsPage(selected, names)
   else
-    children = details(selected, names)
+    children = arrangementPage(selected, names)
   end
   local status = localError or view.status
   if status and status ~= "ready" and status ~= "preview" and status ~= "applying" then
@@ -631,15 +661,6 @@ render = function()
     ui.glyph({ name = "device-desktop", size = 19, color = "primary" }),
     ui.label({ text = tr("title"), flexGrow = 1, maxLines = 1, fontSize = 17, fontWeight = "bold" }),
   }
-  if not pending and tab == "displays" then
-    local changed = next(draft) ~= nil and not busy
-    if changed then
-      table.insert(toolbar, iconButton("restore", tr("reset"), function()
-        draft = {}; localError = nil; revision += 1; render()
-      end))
-    end
-    table.insert(toolbar, button(tr("preview"), preview, changed, true))
-  end
   if #names > 0 then
     table.insert(toolbar, ui.button({ key = "toolbar-identify", text = tr("identify"),
       controlSize = "sm", variant = "default", enabled = not busy, onClick = function() send("identify") end }))
@@ -651,18 +672,31 @@ render = function()
     table.insert(layout, previewActions(pending))
   else
     local tabs = {}
-    for _, name in ipairs({ "displays", "profiles" }) do
+    for _, name in ipairs({ "arrangement", "displays", "profiles" }) do
       table.insert(tabs, ui.button({ text = tr(name), flexGrow = 1, controlSize = "sm",
         variant = tab == name and "secondary" or "ghost", selected = tab == name,
         enabled = not busy, onClick = function()
-          if tab == "displays" and name == "profiles" then closeCanvas() end
+          if tab == "arrangement" and name ~= "arrangement" then closeCanvas() end
           tab, localError = name, nil; render()
         end }))
     end
     table.insert(layout, row(tabs))
   end
-  table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 13,
-    height = pending and 375 or 480 }, children))
+  local bodyHeight = pending and 375 or (tab == "arrangement" and 400 or 340)
+  table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11, height = bodyHeight }, children))
+  if not pending and tab ~= "profiles" and #names > 0 then
+    local changed = next(draft) ~= nil
+    local actions = { ui.spacer({ flexGrow = 1 }) }
+    if changed then
+      actions[1] = ui.label({ text = tr("apply_hint"), fontSize = 11, maxLines = 2,
+        color = "on_surface_variant", flexGrow = 1 })
+      table.insert(actions, iconButton("restore", tr("reset"), function()
+        draft = {}; localError = nil; revision += 1; render()
+      end, not busy))
+    end
+    table.insert(actions, button(tr("apply"), preview, changed and not busy, true))
+    table.insert(layout, ui.column({ gap = 7 }, { ui.separator({ spacing = 0 }), row(actions) }))
+  end
   panel.render(ui.column({ padding = 16, gap = 9 }, layout))
 end
 
@@ -681,9 +715,9 @@ noctalia.state.watch("displayView", function(value)
   render()
 end)
 
-function onOpen()
+function onOpen(context)
   opened = true
-  tab = "displays"
+  tab = context == "displays" and "displays" or "arrangement"
   render()
   send("view")
 end
