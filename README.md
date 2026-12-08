@@ -2,7 +2,9 @@
 
 Manage Niri displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or place displays using logical coordinates. VRR appears on outputs that report support.
 
-![Display Manager preview in nested Niri](preview.png)
+![Display Manager with two example outputs in nested Noctalia](panel.png)
+
+[Preview countdown screenshot](preview.png)
 
 ## Plugin
 
@@ -34,7 +36,7 @@ You can also place the checkout at `$XDG_DATA_HOME/noctalia/plugins/noctalia-dis
 
 ## Usage
 
-Select a display, edit its settings, and choose **Preview changes**. When aligning displays, positions use logical pixels and the selected direction places the display against the reference output's leading edge. The panel diagram summarizes the currently active layout.
+In **Displays**, select an output from the arrangement or the selector, edit its settings, and choose **Preview changes** in the toolbar. The **Profiles** tab holds built-in and saved configurations. When aligning displays, positions use logical pixels and the selected direction places the display against the reference output's leading edge. The panel diagram summarizes the currently active layout.
 
 Choose **Keep and save** within 15 seconds to persist the settings. **Restore** reverts the preview immediately. The user timer can restore the session even after closing Noctalia. If the driver or compositor loses IPC, recovery may require a TTY.
 

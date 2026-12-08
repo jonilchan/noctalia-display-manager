@@ -1,5 +1,5 @@
 shortcut.setLabel(noctalia.tr("title"))
-shortcut.setIcon("monitor", "monitor")
+shortcut.setIcon("device-desktop", "device-desktop")
 
 function onClick()
   noctalia.togglePanel("jonilchan/noctalia-display-manager:panel")

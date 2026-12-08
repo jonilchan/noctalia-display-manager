@@ -1,6 +1,7 @@
 local view, draft = {}, {}
 local selected, anchor, profile = nil, nil, nil
 local profileName, chosenInternal = "", nil
+local tab = "displays"
 local revision, sequence = 0, 0
 local opened, approved = false, false
 local localError = nil
@@ -31,18 +32,42 @@ local function label(text)
   return ui.label({ text = text, maxLines = 4 })
 end
 
-local function input(key, value, callback)
-  return ui.input({ key = key .. tostring(revision), value = tostring(value or ""),
-    flexGrow = 1, controlSize = "sm", onChange = callback })
+local function muted(text)
+  return ui.label({ text = text, color = "on_surface_variant", fontSize = 12, maxLines = 4 })
 end
 
-local function select(options, selectedIndex, callback)
+local function section(title, content)
+  return ui.column({ gap = 7 }, {
+    ui.label({ text = title, fontWeight = "semibold", fontSize = 13 }),
+    content,
+  })
+end
+
+local function card(children)
+  return ui.column({ gap = 7, padding = 12, radius = 12, fill = "surface_container" }, children)
+end
+
+local function iconButton(glyph, tooltip, callback, enabled)
+  return ui.button({ glyph = glyph, tooltip = tooltip, onClick = callback,
+    enabled = enabled ~= false, variant = "ghost", width = 34, height = 34 })
+end
+
+local function input(key, value, callback, width, placeholder)
+  return ui.input({ key = key .. tostring(revision), value = tostring(value or ""),
+    width = width, flexGrow = width and 0 or 1, placeholder = placeholder, controlSize = "sm", onChange = callback })
+end
+
+local function select(options, selectedIndex, callback, width)
   return ui.select({ options = options, selectedIndex = selectedIndex, onChange = callback,
-    flexGrow = 1, controlSize = "sm" })
+    width = width, flexGrow = width and 0 or 1, controlSize = "sm" })
 end
 
 local function row(children)
   return ui.row({ gap = 8, align = "center" }, children)
+end
+
+local function field(title, control)
+  return row({ ui.label({ text = title, flexGrow = 1 }), control })
 end
 
 local function modeString(mode)
@@ -66,6 +91,15 @@ local function edit(name, key, value)
   localError = nil
 end
 
+local function positionX(old)
+  if old.x ~= nil then return old.x end
+  local right = nil
+  for _, state in pairs(view.current) do
+    if state.enabled then right = math.max(right or -math.huge, state.x + state.width) end
+  end
+  return right or 0
+end
+
 local function geometry(name)
   local old = view.current[name]
   local editState = draft[name] or {}
@@ -82,10 +116,10 @@ local function geometry(name)
   end
   if not w then return nil end
   local scale = tonumber(editState.scale or old.scale or 1)
-  if not scale or scale <= 0 or scale > 10 then return nil end
+  if not scale or scale < 0.001 or scale > 10 then return nil end
   local transform = editState.transform or old.transform
   if transform == "90" or transform == "270" or transform == "flipped-90" or transform == "flipped-270" then w, h = h, w end
-  return { x = tonumber(editState.x or old.x or 0), y = tonumber(editState.y or old.y or 0),
+  return { x = tonumber(editState.x or positionX(old)), y = tonumber(editState.y or old.y or 0),
     width = math.floor(w / scale + .5), height = math.floor(h / scale + .5) }
 end
 
@@ -123,11 +157,15 @@ end
 
 local function diagram(names)
   local items = {}
-  local minX, maxX = math.huge, -math.huge
+  local minX, maxX, maxHeight = math.huge, -math.huge, 0
   for _, name in ipairs(names) do
-    local state = view.current[name]
-    if state.enabled then
+    local old = view.current[name]
+    local fields = draft[name] or {}
+    local enabled = if fields.enabled == nil then old.enabled else fields.enabled
+    local state = enabled and geometry(name)
+    if state and state.x and state.y and math.abs(state.x) < 2^31 and math.abs(state.y) < 2^31 then
       minX, maxX = math.min(minX, state.x), math.max(maxX, state.x + state.width)
+      maxHeight = math.max(maxHeight, state.height)
       table.insert(items, { name = name, state = state })
     end
   end
@@ -135,89 +173,148 @@ local function diagram(names)
     if a.state.y == b.state.y then return a.state.x < b.state.x end
     return a.state.y < b.state.y
   end)
-  local scale = math.min(.095, 510 / math.max(1, maxX - minX))
-  local bands, cards = {}, {}
-  local y, x
+  if #items == 0 then return card({ muted(tr("no_enabled")) }) end
+  local scale = math.min(90 / math.max(1, maxHeight), 474 / math.max(1, maxX - minX))
+  local bands = {}
+  local y, x, cells
   for _, item in ipairs(items) do
     local state, name = item.state, item.name
-    if y ~= state.y then
-      cards = {}
-      table.insert(bands, ui.row({ align = "start" }, cards))
-      y, x = state.y, minX
+    if y ~= state.y or state.x < x then
+      if cells then table.insert(bands, ui.row({ align = "start", justify = "center" }, cells)) end
+      cells, y, x = {}, state.y, minX
     end
-    if state.x > x then table.insert(cards, ui.spacer({ width = math.min(510, (state.x - x) * scale) })) end
-    table.insert(cards, ui.column({ width = math.max(2, state.width * scale),
-      height = math.min(150, math.max(26, state.height * scale)), justify = "center", align = "center",
-      radius = 5, borderWidth = 1, border = name == selected and "primary" or "outline",
-      fill = name == selected and "primary_container" or "surface_container",
+    local offset = (state.x - x) * scale
+    if offset > 0 then table.insert(cells, ui.spacer({ width = offset })) end
+    local width = math.max(2, state.width * scale)
+    local height = math.max(2, state.height * scale)
+    local active = name == selected
+    local children = {}
+    if width >= 54 and height >= 25 then
+      table.insert(children, ui.label({ text = name, fontSize = 11, fontWeight = "semibold",
+        color = active and "on_primary_container" or "on_surface" }))
+    end
+    if width >= 105 and height >= 45 then
+      table.insert(children, ui.label({ text = string.format("%d × %d", state.width, state.height),
+        fontSize = 10, color = active and "on_primary_container" or "on_surface_variant" }))
+    end
+    table.insert(cells, ui.column({ key = "monitor-" .. name, width = width, height = height,
+      radius = 7, gap = 3, justify = "center", align = "center", borderWidth = 1,
+      border = active and "primary" or "outline_variant",
+      fill = active and "primary_container" or "surface",
+      tooltip = width < 54 and name or nil,
       onClick = function() choose(name) end,
-    }, state.width * scale >= 95 and { label(name), label(state.mode:match("^[^@]+")) } or { label(name) }))
+    }, children))
     x = state.x + state.width
   end
-  return ui.column({ gap = 4 }, bands)
+  table.insert(bands, ui.row({ align = "start", justify = "center" }, cells))
+  return card(bands)
 end
 
-local function details(name, names, controls)
+local function modeControls(name, output, old, fields)
+  local sizes, bySize, activeSize, activeRate = {}, {}, 1, 1
+  local active = fields.mode or old.mode
+  if not active then
+    for _, mode in ipairs(output.modes) do
+      if not active or mode.is_preferred then active = modeString(mode) end
+      if mode.is_preferred then break end
+    end
+  end
+  for _, mode in ipairs(output.modes) do
+    local size = string.format("%d × %d", mode.width, mode.height)
+    if not bySize[size] then
+      bySize[size] = { index = #sizes + 1, values = {}, labels = {}, seen = {} }
+      table.insert(sizes, size)
+    end
+    local group, value = bySize[size], modeString(mode)
+    if not group.seen[value] then
+      group.seen[value] = true
+      table.insert(group.values, value)
+      table.insert(group.labels, string.format("%.3f Hz", mode.refresh_rate / 1000))
+      if mode.is_preferred then group.preferred = #group.values end
+      if value == active then activeSize, activeRate = group.index, #group.values end
+    end
+  end
+  if #sizes == 0 then return { muted(tr("no_modes")) } end
+  local rates = bySize[sizes[activeSize]]
+  return {
+    field(tr("resolution"), select(sizes, activeSize - 1, function(i)
+      local group = bySize[sizes[tonumber(i) + 1]]
+      if group then edit(name, "mode", group.values[group.preferred or 1]); render() end
+    end, 210)),
+    field(tr("refresh_rate"), select(rates.labels, activeRate - 1, function(i)
+      edit(name, "mode", rates.values[tonumber(i) + 1]); render()
+    end, 210)),
+  }
+end
+
+local function details(name, names)
   local output, old = view.detected[name], view.current[name]
   local fields = draft[name] or {}
-  local enabled = fields.enabled
-  if enabled == nil then enabled = old.enabled end
-  local children = {
-    label(name .. " · " .. (output.make or tr("unknown")) .. " · " .. (output.model or tr("unknown"))),
-    label(output.serial and output.serial ~= "" and output.serial or tr("no_serial")),
-    label(old.enabled and string.format("%s · %s · %d,%d · %d×%d", old.mode, old.scale, old.x, old.y, old.width, old.height) or tr("off")),
+  local enabled = if fields.enabled == nil then old.enabled else fields.enabled
+  local identity = {}
+  if output.make and output.make ~= "" then table.insert(identity, output.make) end
+  if output.model and output.model ~= "" then table.insert(identity, output.model) end
+  if output.serial and output.serial ~= "" then table.insert(identity, output.serial) end
+  local identityText = #identity > 0 and table.concat(identity, " · ") or tr("unknown")
+  local settings = {
+    row({ ui.glyph({ name = "device-desktop", size = 20, color = "primary" }),
+      ui.column({ flexGrow = 1, gap = 2, tooltip = not output.serial and tr("no_serial") or nil },
+        { label(name), muted(identityText) }),
+      ui.toggle({ checked = enabled, onChange = function(value)
+        edit(name, "enabled", value == "true"); render()
+      end }) }),
   }
-  if not controls then return ui.column({ gap = 6 }, children) end
-  table.insert(children, button(tr(enabled and "disable" or "enable"), function()
-    edit(name, "enabled", not enabled); render()
-  end))
-  if not enabled then return ui.column({ gap = 6 }, children) end
-  local modes, seen, index = {}, {}, 0
-  for _, mode in ipairs(output.modes) do
-    local value = modeString(mode)
-    if not seen[value] then
-      if value == (fields.mode or old.mode) then index = #modes end
-      seen[value] = true
-      table.insert(modes, value)
+  local children = { section(tr("arrangement"), diagram(names)) }
+  if #names > 1 then
+    local options = {}
+    for _, connector in ipairs(names) do
+      local live = view.current[connector]
+      table.insert(options, connector .. (live.enabled and "" or " · " .. tr("off")))
+    end
+    table.insert(children, field(tr("selected_display"), select(options, (table.find(names, name) or 1) - 1,
+      function(i) choose(names[tonumber(i) + 1]) end, 210)))
+  end
+  if enabled then
+    for _, control in ipairs(modeControls(name, output, old, fields)) do table.insert(settings, control) end
+    table.insert(settings, field(tr("scale"), input("scale", fields.scale or old.scale or 1,
+      function(value) edit(name, "scale", value); render() end, 104)))
+    local angle = table.find(transforms, fields.transform or old.transform or "normal")
+    if angle then
+      table.insert(settings, field(tr("rotation"), select({ "0°", "90°", "180°", "270°" }, angle - 1,
+        function(i) edit(name, "transform", transforms[tonumber(i) + 1]); render() end, 104)))
+    end
+    if output.vrr_supported then
+      local vrr = if fields.vrr == nil then old.vrr else fields.vrr
+      table.insert(settings, field(tr("vrr"), ui.toggle({ checked = vrr == true, onChange = function(value)
+        edit(name, "vrr", value == "true"); render()
+      end })))
     end
   end
-  table.insert(children, row({ label(tr("mode")), select(modes, index, function(i)
-    edit(name, "mode", modes[tonumber(i) + 1]); render()
-  end) }))
-  table.insert(children, row({ label(tr("scale")), input("scale", fields.scale or old.scale or 1,
-    function(value) edit(name, "scale", value) end) }))
-  table.insert(children, row({ label("X"), input("x", fields.x or old.x,
-    function(value) edit(name, "x", value) end), label("Y"), input("y", fields.y or old.y,
-    function(value) edit(name, "y", value) end) }))
-  local anchors = {}
-  for _, other in ipairs(names) do
-    if other ~= name and view.current[other].enabled then table.insert(anchors, other) end
-  end
-  if #anchors > 0 then
-    anchor = table.find(anchors, anchor) and anchor or anchors[1]
-    table.insert(children, row({ label(tr("relative_to")), select(anchors, table.find(anchors, anchor) - 1, function(i)
-      anchor = anchors[tonumber(i) + 1]; render()
-    end) }))
-    local directions = {}
-    for _, side in ipairs({ "left", "right", "above", "below" }) do
-      table.insert(directions, button(tr(side), function() align(side) end))
+  table.insert(children, section(tr("monitor"), card(settings)))
+  if enabled then
+    local pos = row({ label("X"), input("x", fields.x or positionX(old), function(value) edit(name, "x", value); render() end, 84),
+      label("Y"), input("y", fields.y or old.y or 0, function(value) edit(name, "y", value); render() end, 84) })
+    local placement = { field(tr("coordinates"), pos) }
+    local anchors = {}
+    for _, other in ipairs(names) do
+      if other ~= name and view.current[other].enabled and (draft[other] or {}).enabled ~= false then
+        table.insert(anchors, other)
+      end
     end
-    table.insert(children, row(directions))
-  else
-    table.insert(children, label(tr("single")))
+    if #anchors > 0 then
+      anchor = table.find(anchors, anchor) and anchor or anchors[1]
+      table.insert(placement, field(tr("relative_to"), select(anchors, table.find(anchors, anchor) - 1, function(i)
+        anchor = anchors[tonumber(i) + 1]; render()
+      end, 210)))
+      local directions = {}
+      for _, side in ipairs({ "left", "right", "above", "below" }) do
+        table.insert(directions, button(tr(side), function() align(side) end))
+      end
+      table.insert(placement, ui.row({ gap = 7, justify = "end" }, directions))
+    end
+    table.insert(children, section(tr("position"), card(placement)))
   end
-  local angle = table.find(transforms, fields.transform or old.transform or "normal")
-  if angle then
-    table.insert(children, row({ label(tr("rotation")), select({ "0°", "90°", "180°", "270°" }, angle - 1,
-      function(i) edit(name, "transform", transforms[tonumber(i) + 1]); render() end) }))
-  end
-  if output.vrr_supported then
-    local vrr = if fields.vrr == nil then old.vrr else fields.vrr
-    table.insert(children, button(tr(vrr and "vrr_disable" or "vrr_enable"), function()
-      edit(name, "vrr", not vrr); render()
-    end))
-  end
-  return ui.column({ gap = 6 }, children)
+  return children
 end
 
 local function profiles(names)
@@ -229,7 +326,7 @@ local function profiles(names)
   end
   local index = table.find(list, profile) or 1
   local custom = index > 3
-  local children = { label(tr("profiles")), row({
+  local children = { row({
     select(options, index - 1, function(i) profile = list[tonumber(i) + 1]; render() end),
     button(tr("apply_profile"), function() send("profile", { name = list[index], internal = chosenInternal }) end),
   }) }
@@ -244,7 +341,7 @@ local function profiles(names)
   if view.activeProfile then table.insert(children, label(tr("active_profile") .. " · " ..
     ((view.activeProfile == "internal" or view.activeProfile == "external" or view.activeProfile == "extend")
       and tr(view.activeProfile) or view.activeProfile))) end
-  table.insert(children, row({ input("profile-name", profileName, function(value) profileName = value end),
+  table.insert(children, row({ input("profile-name", profileName, function(value) profileName = value end, nil, tr("profile_name")),
     button(tr("save_profile"), function() send("saveProfile", { name = profileName }) end) }))
   if custom then
     table.insert(children, row({
@@ -253,7 +350,23 @@ local function profiles(names)
       button(tr("delete_profile"), function() send("deleteProfile", { old = list[index] }) end),
     }))
   end
-  return ui.column({ gap = 6 }, children)
+  return section(tr("profiles"), card(children))
+end
+
+local function previewActions(pending)
+  local waiting = view.status ~= "applying"
+  local allowed = #(pending.approvals or {}) == 0 or approved
+  local seconds = pending.remaining or 0
+  return ui.column({ gap = 7, padding = 10, radius = 10, fill = "surface_container" }, {
+    row({ ui.glyph({ name = "clock", size = 16, color = "primary" }),
+      ui.label({ text = tr("revert_in") .. " " .. tostring(seconds) .. " s", flexGrow = 1, fontWeight = "semibold" }),
+      button(tr("restore"), function() send("restore", { payload = { id = pending.id } }) end, waiting),
+      button(tr("keep"), function() send("keep", { payload = { id = pending.id, approved = approved } }) end,
+        waiting and allowed, true),
+    }),
+    ui.progress({ height = 3, radius = 2, progress = math.clamp(seconds / 15, 0, 1),
+      fill = "primary", track = "outline_variant/0.35" }),
+  })
 end
 
 render = function()
@@ -261,49 +374,68 @@ render = function()
   local names = sortedKeys(view.detected or {})
   if not selected or not (view.detected or {})[selected] then selected = names[1] end
   local pending = view.pending
-  local controls = not pending and view.status ~= "applying"
+  local busy = view.status == "applying"
   local children = {}
-  if #names > 0 then
-    table.insert(children, diagram(names))
-    table.insert(children, select(names, (table.find(names, selected) or 1) - 1,
-      function(i) choose(names[tonumber(i) + 1]) end))
-    table.insert(children, details(selected, names, controls))
-    if controls then
-      table.insert(children, row({
-        button(tr("reset"), function() draft = {}; localError = nil; revision += 1; render() end),
-        button(tr("preview"), preview, next(draft) ~= nil, true),
-      }))
-      table.insert(children, ui.separator({ spacing = 6 }))
-      table.insert(children, profiles(names))
-    end
-  else
-    table.insert(children, label(tr("no_outputs")))
-  end
-  local footer = { label(tr("status." .. (localError or view.status or "ready"))) }
-  if view.detail and view.detail ~= "" then table.insert(footer, label(view.detail)) end
-  if view.profileMismatch and view.profileMismatch ~= "" then table.insert(footer, label(tr("unmatched") .. " " .. view.profileMismatch)) end
   if pending then
-    local needsApproval = #(pending.approvals or {}) > 0
-    table.insert(footer, label(tr("revert_in") .. " " .. tostring(pending.remaining or 0) .. " s"))
-    if needsApproval then
-      table.insert(footer, label(tr("append_to") .. "\n" .. table.concat(pending.approvals, "\n")))
-      table.insert(footer, button(tr(approved and "approved" or "approve"), function()
-        approved = not approved; render()
+    table.insert(children, section(tr("arrangement"), diagram(names)))
+    if selected and view.current[selected].enabled then
+      local state = view.current[selected]
+      table.insert(children, card({ label(selected),
+        muted(string.format("%s · %s× · X %d · Y %d", state.mode, state.scale, state.x, state.y)) }))
+    end
+    if #(pending.approvals or {}) > 0 then
+      table.insert(children, card({ label(tr("append_to")), muted(table.concat(pending.approvals, "\n")),
+        field(tr("allow_additions"), ui.toggle({ checked = approved, enabled = not busy,
+          onChange = function(value) approved = value == "true"; render() end })) }))
+    end
+  elseif #names == 0 then
+    table.insert(children, card({ label(tr("no_outputs")) }))
+  elseif busy then
+    table.insert(children, card({ label(tr("status.applying")) }))
+  elseif tab == "profiles" then
+    table.insert(children, profiles(names))
+  else
+    children = details(selected, names)
+  end
+  local status = localError or view.status
+  if status and status ~= "ready" and status ~= "preview" and status ~= "applying" then
+    local messages = { label(tr("status." .. status)) }
+    if view.detail and view.detail ~= "" then table.insert(messages, muted(view.detail)) end
+    table.insert(children, 1, card(messages))
+  end
+  if view.profileMismatch and view.profileMismatch ~= "" then
+    table.insert(children, muted(tr("unmatched") .. " " .. view.profileMismatch))
+  end
+  local toolbar = {
+    ui.glyph({ name = "device-desktop", size = 19, color = "primary" }),
+    ui.label({ text = tr("title"), flexGrow = 1, fontSize = 17, fontWeight = "bold" }),
+  }
+  if not pending and tab == "displays" then
+    local changed = next(draft) ~= nil and not busy
+    if changed then
+      table.insert(toolbar, iconButton("restore", tr("reset"), function()
+        draft = {}; localError = nil; revision += 1; render()
       end))
     end
-    table.insert(footer, row({
-      button(tr("restore"), function() send("restore", { payload = { id = pending.id } }) end,
-        view.status ~= "applying"),
-      button(tr("keep"), function() send("keep", { payload = { id = pending.id, approved = approved } }) end,
-        view.status ~= "applying" and (not needsApproval or approved), true),
-    }))
+    table.insert(toolbar, button(tr("preview"), preview, changed, true))
   end
-  panel.render(ui.column({ padding = 14, gap = 10 }, {
-    row({ ui.label({ text = tr("title"), flexGrow = 1, fontWeight = "bold" }),
-      button(tr("refresh"), function() send("view") end, view.status ~= "applying") }),
-    ui.scroll({ height = pending and 410 or 498, gap = 10 }, children),
-    ui.column({ gap = 6 }, footer),
-  }))
+  table.insert(toolbar, iconButton("refresh", tr("refresh"), function() send("view") end, not busy))
+  table.insert(toolbar, iconButton("close", tr("close"), function() panel.close() end))
+  local layout = { row(toolbar) }
+  if pending then
+    table.insert(layout, previewActions(pending))
+  else
+    local tabs = {}
+    for _, name in ipairs({ "displays", "profiles" }) do
+      table.insert(tabs, ui.button({ text = tr(name), flexGrow = 1, controlSize = "sm",
+        variant = tab == name and "secondary" or "ghost", selected = tab == name,
+        enabled = not busy, onClick = function() tab, localError = name, nil; render() end }))
+    end
+    table.insert(layout, row(tabs))
+  end
+  table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 13,
+    height = pending and 375 or 480 }, children))
+  panel.render(ui.column({ padding = 16, gap = 9 }, layout))
 end
 
 noctalia.state.watch("displayView", function(value)
@@ -321,6 +453,7 @@ end)
 
 function onOpen()
   opened = true
+  tab = "displays"
   render()
   send("view")
 end
@@ -329,4 +462,9 @@ function onClose()
   opened = false
   draft = {}
   revision += 1
+end
+
+function onKey(chord, pressed)
+  if pressed and chord == "Escape" then panel.close(); return true end
+  return false
 end
