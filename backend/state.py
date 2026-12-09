@@ -8,6 +8,11 @@ TRANSFORMS = dict(zip(
 ))
 
 
+# Niri's serde output uses "90", "180", and "270"; the other adapters
+# normalize those to the Rust variant spellings before reaching this layer.
+TRANSFORM_NAMES = {**TRANSFORMS, **{key[1:]: value for key, value in TRANSFORMS.items() if key.startswith("_")}}
+
+
 def mode_value(mode):
     rate = mode["refresh_rate"]
     return f'{mode["width"]}x{mode["height"]}@{rate // 1000}.{rate % 1000:03}'
@@ -23,7 +28,7 @@ def snapshot(detected):
             continue
         state = {"enabled": True, "mode": mode_value(output["modes"][index]),
                  **{key: logical[key] for key in ("x", "y", "scale", "width", "height")}}
-        transform = TRANSFORMS.get(logical.get("transform"))
+        transform = TRANSFORM_NAMES.get(logical.get("transform"))
         if transform:
             state["transform"] = transform
         if "vrrPolicy" in output:
@@ -176,7 +181,17 @@ def rollback_layout(before, preview, current, detected, matching, steps=None):
             # Power transitions don't have an independent mode or scale when disabled. A
             # newly enabled head with foreign edits stays on rather than dropping those edits.
             if not equal(now, original, keys):
-                if equal(now, shown, keys):
+                tracking_on = any(step.get("enabled") is True for step in checkpoints)
+                power_step = any(
+                    step.get("enabled") is True
+                    and keys <= step.keys()
+                    and equal(now, step, (now.keys() | step.keys()) - sizes)
+                    for step in checkpoints
+                )
+                # An On attempt alone proves nothing about the auto-selected mode
+                # or position. Tracked adapters must have a full checkpoint.
+                matches_preview = equal(now, shown, keys) and (original["enabled"] or not tracking_on)
+                if power_step or matches_preview:
                     wanted[name] = dict(original)
                 else:
                     conflicts.append(f"Preserved newer settings on {name}")

@@ -98,6 +98,30 @@ class RetryRecoveryTest(unittest.TestCase):
         self.ipc.assert_not_called()
         self.assertIsNone(main("view")["retryRestore"])
 
+    def test_temporary_peer_probe_does_not_consume_retry_or_renew_the_deadline(self):
+        request = self.first_failure()
+        budget = self.session.recovery_record()["retryUntil"]
+        self.ipc.reset_mock()
+        self.verify.side_effect = TimeoutError("compositor is temporarily busy")
+        view = main("retry-restore", request)
+        self.ipc.assert_not_called()
+        self.assertEqual(view["status"], "restore_failed")
+        self.assertIsNotNone(view["retryRestore"])
+        self.assertEqual(self.session.recovery_record()["retryUntil"], budget)
+        self.verify.side_effect = None
+        self.assertEqual(main("retry-restore", request)["status"], "restored")
+        self.assertIsNone(self.session.recovery_record())
+
+    def test_failed_foreground_probe_leaves_the_armed_preview_alone(self):
+        opened = main("preview", '{"DP-2":{"x":2000}}')["pending"]
+        self.verify.side_effect = TimeoutError("the compositor is temporarily busy")
+        with self.assertRaises(TimeoutError):
+            main("view")
+        self.assertEqual(self.session.pending()["id"], opened["id"])
+        Session.stop_timer.assert_not_called()
+        self.verify.side_effect = None
+        self.assertEqual(main("restore", json.dumps({"id": opened["id"]}))["status"], "restored")
+
     def test_temporary_read_fault_does_not_consume_retry(self):
         request = self.first_failure()
         budget = self.session.recovery_record()["retryUntil"]

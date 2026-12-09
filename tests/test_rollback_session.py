@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from backend.display_manager import Session, pinned_timeout, timer_environment
 from backend.niri import NiriBackend
-from backend.rollback_session import endpoint_identity
+from backend.rollback_session import endpoint_identity, session_pinned
 
 
 class PinnedTimeoutTest(unittest.TestCase):
@@ -35,9 +35,11 @@ class PinnedTimeoutTest(unittest.TestCase):
                     self.assertEqual(session.path, directory)
                     self.assertEqual(dict(os.environ), expected_env)
                     self.assertEqual(pending["id"], "original")
+                    self.assertTrue(session_pinned())
                 restore.side_effect = assert_original
                 self.assertIsNone(pinned_timeout(directory, "original"))
                 restore.assert_called_once()
+                self.assertFalse(session_pinned())
                 verify.assert_called_once_with({expected_env["NIRI_SOCKET"]: [1, 2, 3, 4]})
                 self.assertEqual(dict(os.environ), unrelated)
 

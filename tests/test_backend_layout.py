@@ -52,6 +52,12 @@ print(session.stage_rollback())
             verifier = entry.parent / "backend/rollback_session.py"
             with verifier.open("a", encoding="utf-8") as fixture:
                 fixture.write("\ndef verify_endpoints(endpoints):\n    assert list(endpoints.values()) == [[1, 2, 3, 4]]\n")
+            # Emulate Niri's now-pinned native IPC in the staged package. If
+            # the timer drops its scope, the legacy fake CLI must not hide it.
+            with (entry.parent / "backend/niri.py").open("a", encoding="utf-8") as fixture:
+                fixture.write("\ndef ipc(request):\n    assert session_pinned() and request == 'Outputs'\n"
+                              "    return {'Outputs': {}}\n"
+                              "def command(*args):\n    raise AssertionError('unverified Niri CLI in timer')\n")
             env["UMBRIEL_SOCKET"] = str(base / "stale-umbriel.sock")
             env["PATH"] = "/usr/bin:/bin"
             rolled_back = subprocess.check_output(

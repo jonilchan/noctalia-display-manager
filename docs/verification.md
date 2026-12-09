@@ -18,6 +18,12 @@ See [the adapter capability matrix](#adapter-capability-matrix) before testing o
   confirmation must separately show the missing saved display and the unmatched current one before Keep.
 - After a retryable restore failure, leave the panel open past the retry deadline. The retry button must
   disappear on its own; changes to the other displays must not renew that deadline.
+- Interrupt the original socket probe once when the timeout helper starts. The helper must not issue
+  a layout write; if the same session becomes reachable, Retry can finish restoring within the original
+  two-minute recovery window. A changed socket identity must still refuse the write and end the retry.
+- On Niri, preview 90°, 180° and 270° and compare the IPC readback with the displayed angle; cancel each.
+  Then enable a previously disabled output and interrupt later placement steps. Rollback may disable
+  that output only if its live state still matches a recorded intermediate state and another output is active.
 - Preview a move on display A and use native settings to move B before cancelling.
   Rollback must leave the new position of B in place.
 - Start Niri with a separate active configuration. When the plugin is given a different KDL path or cannot verify

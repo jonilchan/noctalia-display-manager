@@ -10,9 +10,9 @@ from .config_editor import Config, root_config
 from .interface import MirrorMode
 from .mirror import Mirror
 from .niri_config_evidence import can_verify, config_events, confirm_reload, journal_path, reload_current
-from .process import SocketBudget, command
+from .process import SocketBudget, check_deadline, command
 from .rollback_session import SessionReplaced, session_pinned, verify_connected
-from .state import TRANSFORMS, matches, snapshot, validate_layout
+from .state import TRANSFORMS, identity, matches, snapshot, validate_layout
 
 
 def ipc(request):
@@ -79,8 +79,27 @@ def mirror_command(*args):
     return command(*args)
 
 
-def apply_states(wanted, current, touched, *, best_effort=False, record_step=None):
+def apply_states(wanted, current, touched, *, best_effort=False, record_step=None, read_outputs=outputs):
     failures = []
+    owned_enabled = {}
+
+    def record_power_on(name, original):
+        # Niri acknowledges the output action before the idle callback applies it.
+        # Briefly wait for readback instead of assuming that On chose our final mode.
+        for attempt in range(5):
+            check_deadline()
+            detected = read_outputs()
+            output = detected.get(name)
+            if output is None or identity(output) != original:
+                raise ValueError(f"Niri output changed while enabling {name}")
+            active = snapshot({name: output})[name]
+            if active["enabled"] and "transform" in active:
+                owned_enabled[name] = active
+                record_step(name, active)
+                return
+            if attempt < 4:
+                time.sleep(.05)
+        raise ValueError(f"Could not verify the enabled layout of {name}")
 
     def apply(name, *args):
         try:
@@ -90,8 +109,29 @@ def apply_states(wanted, current, touched, *, best_effort=False, record_step=Non
                 fields = {"x": args[-2], "y": args[-1]} if args[0] == "position" else (
                     {args[0]: args[1]} if args[0] in ("mode", "scale", "transform") else {})
                 if fields:
-                    record_step(name, fields)
+                    if name in owned_enabled:
+                        # Do not adopt extra readback fields from another tool.
+                        # This candidate describes only our known state + this write.
+                        candidate = {**owned_enabled[name], **fields}
+                        record_step(name, candidate)
+                    else:
+                        candidate = None
+                        record_step(name, fields)
+                else:
+                    candidate = None
+                if args[0] == "on":
+                    detected = read_outputs()
+                    output = detected.get(name)
+                    if output is None or snapshot({name: output})[name]["enabled"]:
+                        raise ValueError(f"Niri output changed before enabling {name}")
+                    original = identity(output)
+                    record_step(name, {"enabled": True})
             output_command(name, *args)
+            if record_step:
+                if args[0] == "on":
+                    record_power_on(name, original)
+                elif candidate is not None:
+                    owned_enabled[name] = candidate
         except SessionReplaced:
             raise
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
@@ -214,10 +254,10 @@ class NiriBackend:
         return apply_states(wanted, current, touched, best_effort=best_effort)
 
     def apply_preview(self, wanted, current, touched, record_step):
-        return apply_states(wanted, current, touched, record_step=record_step)
+        return apply_states(wanted, current, touched, record_step=record_step, read_outputs=self.outputs)
 
     def apply_recovery(self, wanted, current, touched, record_step):
-        return apply_states(wanted, current, touched, best_effort=True, record_step=record_step)
+        return apply_states(wanted, current, touched, best_effort=True, record_step=record_step, read_outputs=self.outputs)
 
     def stage_config(self, changes, persisted, detected):
         if not changes:
