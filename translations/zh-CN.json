@@ -1,4 +1,5 @@
 {
+  "no_saved_profiles": "还没有已保存的显示方案。",
   "vrr_policy": {"disabled": "关闭", "always": "始终开启", "fullscreen": "当前工作区全屏时开启", "fullscreen_any": "任一工作区全屏时开启"},
   "vrr_active": "当前显示器已启用可变刷新。",
   "vrr_inactive": "当前显示器未启用可变刷新。",

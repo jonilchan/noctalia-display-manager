@@ -110,3 +110,15 @@ Use `wlr-randr` 0.5 or newer, a laptop panel plus external monitor, and a spare 
 | Keep the layout, restart Labwc, then reapply a saved profile | Compositor config files are unchanged; the Noctalia preset remains available |
 
 The package JSON, command arguments and rollback were exercised with fixtures. Live Labwc and physical hardware remain untested.
+
+
+## Mango on the N5100 (pending live acceptance)
+
+Use a Mango session with `wlr-randr` 0.5+ and a separate external monitor. Verify the default inventory with no opt-in, then exercise edits with `NOCTALIA_MANGO_EDIT=1`.
+
+- Preview geometry, rotation, scale, mode and fractional refresh on two awake heads; cancel and repeat with a 15-second timeout.
+- Confirm a layout and verify the Mango config and monitor rules remain unchanged; after restarting Mango, check that the saved Noctalia layout profile still exists.
+- Repeat with an asleep or disabled head and with Kanshi running: the plugin must decline before sending a protocol test. Confirm the panel does not offer output toggles or built-in switch presets.
+- Disconnect during a preview, then verify that the timer never crosses into a replacement Mango session. Inspect live modes with `wlr-randr --json`.
+
+Fixture tests are not evidence of a live Mango, hotplug, or hardware pass.

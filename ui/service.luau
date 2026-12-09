@@ -190,6 +190,7 @@ local function useProfile(which, internal)
   local edits, missing = {}, {}
   local duplication = false
   if which == "internal" or which == "external" or which == "extend" then
+    if (view.capabilities or {}).outputToggle == false then return end
     local x = 0
     if which ~= "extend" and not internal then
       for _, name in ipairs(sortedKeys(detected)) do

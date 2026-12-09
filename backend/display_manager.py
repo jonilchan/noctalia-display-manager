@@ -24,7 +24,9 @@ def output_view(backend: OutputReader, detected):
             "capabilities": {"edit": backend.can_edit, "mirrorMode": backend.mirror_mode,
                              "persist": getattr(backend, "persistent", backend.can_edit),
                              "vrrEdit": getattr(backend, "can_edit_vrr", backend.can_edit),
-                             "vrrPolicies": getattr(backend, "vrr_policies", ())},
+                             "vrrPolicies": getattr(backend, "vrr_policies", ()),
+                             **({"outputToggle": False} if not getattr(backend, "can_toggle_outputs", True)
+                                else {})},
             "profileFile": backend.profile_file}
 
 

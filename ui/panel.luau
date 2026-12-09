@@ -579,13 +579,18 @@ local function settingsPage(name, names)
   if output.model and output.model ~= "" then table.insert(identity, output.model) end
   if output.serial and output.serial ~= "" then table.insert(identity, output.serial) end
   local identityText = #identity > 0 and table.concat(identity, " · ") or tr("unknown")
+  local powerControl
+  if (view.capabilities or {}).outputToggle == false then
+    powerControl = muted(tr(enabled and "output_active" or "output_disabled"))
+  else
+    powerControl = ui.toggle({ checked = enabled, onChange = function(value)
+      edit(name, "enabled", value == "true"); render()
+    end })
+  end
   local settings = {
     row({ ui.glyph({ name = "device-desktop", size = 20, color = "primary" }),
       ui.column({ flexGrow = 1, gap = 2, tooltip = not output.serial and tr("no_serial") or nil },
-        { label(name), muted(identityText) }),
-      ui.toggle({ checked = enabled, onChange = function(value)
-        edit(name, "enabled", value == "true"); render()
-      end }) }),
+        { label(name), muted(identityText) }), powerControl }),
   }
   if enabled then
     for _, control in ipairs(modeControls(name, output, old, fields)) do table.insert(settings, control) end
@@ -618,18 +623,25 @@ local function settingsPage(name, names)
 end
 
 local function profiles(names)
-  local list = { "internal", "external", "extend" }
-  local options = { tr("internal"), tr("external"), tr("extend") }
+  local toggles = (view.capabilities or {}).outputToggle ~= false
+  local list = if toggles then { "internal", "external", "extend" } else {}
+  local options = if toggles then { tr("internal"), tr("external"), tr("extend") } else {}
+  local builtins = #list
   for _, key in ipairs(sortedKeys(view.profiles or {})) do
     table.insert(list, key)
     table.insert(options, key)
   end
   local index = table.find(list, profile) or 1
-  local custom = index > 3
-  local children = { row({
-    select(options, index - 1, function(i) profile = list[tonumber(i) + 1]; render() end),
-    button(tr("apply_profile"), function() send("profile", { name = list[index], internal = chosenInternal }) end),
-  }) }
+  local custom = list[index] ~= nil and index > builtins
+  local children = {}
+  if #list ~= 0 then
+    table.insert(children, row({
+      select(options, index - 1, function(i) profile = list[tonumber(i) + 1]; render() end),
+      button(tr("apply_profile"), function() send("profile", { name = list[index], internal = chosenInternal }) end),
+    }))
+  else
+    table.insert(children, muted(tr("no_saved_profiles")))
+  end
   local selectedProfile = custom and view.profiles[list[index]]
   if selectedProfile and selectedProfile.duplication then
     local duplication = selectedProfile.duplication
