@@ -20,7 +20,7 @@ Inspect and arrange Wayland displays from Noctalia. On backends that allow editi
 | [dwl](docs/setup.md#use-dwl-displays) | Read-only by default; opt-in session edits for awake outputs | No | No editing |
 | [KDE Plasma Wayland](docs/setup.md#use-kde-plasma-wayland) | Read-only; opens native Display Settings | Inspect existing duplication | Inspect configured policy |
 
-This table describes implemented capabilities, not live results for the latest build. See the [N5100 verification checklist](docs/verification.md#adapter-capability-matrix) for what still needs hardware testing.
+This table describes implemented capabilities, not live results for the latest build. See the [hardware testing checklist](docs/verification.md#adapter-capability-matrix) for what still needs hardware testing.
 
 ## Install
 
