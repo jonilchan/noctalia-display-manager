@@ -26,11 +26,11 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
 
-### Use Sway displays
+### Use Sway or Scroll displays
 
-Run Noctalia inside a Sway session with `swaymsg` available. The adapter reads output changes from `SWAYSOCK` and previews advertised modes, scale, rotation, position, and VRR on supported outputs. It uses the same 15-second timeout and per-compositor profiles. **Keep for this session** does not modify or reload the Sway config. After a session restarts, a saved profile can be reapplied from the panel.
+Run Noctalia inside Sway with `swaymsg`, or inside Scroll with `scrollmsg`. The adapter uses `SWAYSOCK` or `SCROLLSOCK` respectively and previews advertised modes, scale, rotation, position, and VRR on supported outputs. Scroll’s standard socket advertised through `SWAYSOCK` also works; profiles and rollback state are separate. It uses the same 15-second timeout and per-compositor profiles. **Keep for this session** does not modify or reload either compositor’s config. After a session restarts, a saved profile can be reapplied from the panel.
 
-Sway configuration persistence, duplication, custom modes and DPMS edits are not supported in this stage. Scroll uses a related IPC but is not registered until it has its own acceptance checks.
+Configuration persistence, duplication, custom modes and DPMS edits are not supported by either adapter in this stage.
 
 ### Use Umbriel displays
 

@@ -25,6 +25,8 @@ def sway_socket():
     if desktops and "sway" not in desktops:
         return None  # Ignore inherited sockets from a different desktop session.
     path = os.environ.get("SWAYSOCK")
+    if path and re.fullmatch(r"scroll-ipc\.[0-9]+\.[0-9]+\.sock", Path(path).name):
+        return None  # A Scroll alias must not fall through to Sway.
     if path and Path(path).is_absolute() and ("sway" in desktops or STANDARD_SOCKET.fullmatch(Path(path).name)):
         return path
     return None
@@ -107,6 +109,8 @@ def output_command(name, state):
 
 class SwayBackend:
     id = "sway"
+    label = "Sway"
+    ipc_client = "swaymsg"
     can_edit = True
     persistent = False
     profile_file = "profiles-sway.json"
@@ -115,6 +119,7 @@ class SwayBackend:
 
     def __init__(self, path):
         self.session_key = path
+        self.socket_path = path
         self.preview_identities = None
 
     def bind_runtime(self, path):
@@ -124,13 +129,13 @@ class SwayBackend:
         pass
 
     def ipc(self, operation, *args):
-        return json.loads(command("swaymsg", "-s", self.session_key, "-r", "-t", operation, "--", *args))
+        return json.loads(command(self.ipc_client, "-s", self.socket_path, "-r", "-t", operation, "--", *args))
 
     def outputs(self):
         return normalize(self.ipc("get_outputs"))
 
     def events(self):
-        argv = ["swaymsg", "-s", self.session_key, "-r", "-m", "-t", "subscribe", "--", '["output"]']
+        argv = [self.ipc_client, "-s", self.socket_path, "-r", "-m", "-t", "subscribe", "--", '["output"]']
         with subprocess.Popen(argv, stdout=subprocess.PIPE, text=True) as process:
             try:
                 for line in process.stdout:
@@ -138,7 +143,7 @@ class SwayBackend:
                     if isinstance(event, dict) and isinstance(event.get("change"), str):
                         print("outputs", flush=True)
                 if process.wait() != 0:
-                    raise ValueError("Sway output subscription ended with an error")
+                    raise ValueError(f"{self.label} output subscription ended with an error")
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -150,11 +155,11 @@ class SwayBackend:
 
     def prepare_layout(self, desired, group, before, edits):
         if group:
-            raise ValueError("Display duplication is unavailable on Sway")
+            raise ValueError(f"Display duplication is unavailable on {self.label}")
         for name in edits:
             state = desired[name]
             if state["enabled"] and not .25 <= state["scale"] <= 10:
-                raise ValueError("Sway scale must be between 0.25 and 10")
+                raise ValueError(f"{self.label} scale must be between 0.25 and 10")
         validate_layout(desired)
 
     def changed(self, before, desired):
@@ -179,7 +184,7 @@ class SwayBackend:
         reply = self.ipc("command", "; ".join(commands))
         if (not isinstance(reply, list) or len(reply) != len(commands)
                 or any(not isinstance(item, dict) or item.get("success") is not True for item in reply)):
-            raise ValueError("Sway did not accept every display command")
+            raise ValueError(f"{self.label} did not accept every display command")
 
     def apply(self, wanted, current, touched, *, best_effort=False):
         changes = {name: wanted[name] for name in touched}
@@ -188,13 +193,13 @@ class SwayBackend:
         detected = self.outputs()
         actual = snapshot(detected)
         if set(actual) != set(current) or not matches(current, actual):
-            raise ValueError("Sway outputs changed before applying the layout")
+            raise ValueError(f"{self.label} outputs changed before applying the layout")
         self.validate_targets(changes, detected, restoring=best_effort)
         merged = {**actual, **wanted}
         validate_layout(merged)
         old_ids = {name: identity(output) for name, output in detected.items()}
         if not best_effort and self.preview_identities is not None and old_ids != self.preview_identities:
-            raise ValueError("Sway display hardware changed before preview")
+            raise ValueError(f"{self.label} display hardware changed before preview")
         active_changes = {name: state for name, state in changes.items() if state["enabled"]}
         inactive_changes = {name: state for name, state in changes.items() if not state["enabled"]}
         self.run_commands([output_command(name, state) for name, state in active_changes.items()])
@@ -205,7 +210,7 @@ class SwayBackend:
                     or not matches(active_changes, snapshot(after))
                     or not any(o["enabled"] and o["powered"] for name, o in after.items()
                                if name not in inactive_changes)):
-                raise ValueError("Sway could not verify an active display before disabling an output")
+                raise ValueError(f"{self.label} could not verify an active display before disabling an output")
             self.run_commands([output_command(name, state) for name, state in inactive_changes.items()])
         return []
 
@@ -232,14 +237,14 @@ class SwayBackend:
 
     def check_group(self, group, enabled):
         if group:
-            raise ValueError("Display duplication is unavailable on Sway")
+            raise ValueError(f"Display duplication is unavailable on {self.label}")
         return None
 
     def mirror_view(self, detected):
         return {"status": "idle", "available": False, "targets": []}
 
     def apply_window_mirror(self, group, detected):
-        raise ValueError("Display duplication is unavailable on Sway")
+        raise ValueError(f"Display duplication is unavailable on {self.label}")
 
     def stop_window_mirror(self):
-        raise ValueError("Display duplication is unavailable on Sway")
+        raise ValueError(f"Display duplication is unavailable on {self.label}")
