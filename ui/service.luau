@@ -19,10 +19,11 @@ local function mirrorIdentity()
 end
 
 local function replaceView(fresh, keptProfile)
-  if dataDir and fresh.profileFile and fresh.profileFile ~= view.profileFile then
-    profilePath = dataDir .. "/" .. fresh.profileFile
-    local raw = noctalia.readFile(profilePath)
+  if fresh.profileFile ~= view.profileFile then
+    profilePath = dataDir and fresh.profileFile and (dataDir .. "/" .. fresh.profileFile) or nil
+    local raw = profilePath and noctalia.readFile(profilePath)
     profiles = raw and noctalia.json.decode(raw) or {}
+    savedProfile, profileTopology, profileName, mismatch = nil, nil, nil, ""
   end
   local previous = view.pending
   local pending = fresh.pending
@@ -85,6 +86,7 @@ local function drain()
   end
 end
 run = function(action, payload)
+  if action ~= "view" and (view.capabilities or {}).edit == false then return end
   if busy then
     if action == "view" then
       refreshNeeded = true
@@ -148,7 +150,7 @@ run = function(action, payload)
     view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
     publish()
     if action == "keep" and view.status == "saved" then
-      noctalia.notify(noctalia.tr("status.saved"))
+      noctalia.notify(noctalia.tr((view.capabilities or {}).persist == false and "session_kept" or "status.saved"))
     end
     drain()
   end, 25000)
@@ -169,7 +171,11 @@ end
 local function identify()
   local labels = {}
   for number, name in ipairs(sortedKeys(view.detected or {})) do
-    if view.current and view.current[name] and view.current[name].enabled then labels[name] = number end
+    local output = view.detected[name]
+    local current = view.current and view.current[name]
+    if output.powered ~= false and (output.enabled == true or (current and current.enabled)) then
+      labels[name] = number
+    end
   end
   if next(labels) then
     noctalia.state.set("identifyDisplays", labels)
@@ -179,6 +185,7 @@ local function identify()
 end
 
 local function useProfile(which, internal)
+  if (view.capabilities or {}).edit == false then return end
   local detected, current = view.detected or {}, view.current or {}
   local edits, missing = {}, {}
   local duplication = false
@@ -230,7 +237,9 @@ local function useProfile(which, internal)
       if name and not used[name] then
         used[name] = true
         resolved[entry.connector] = name
-        edits[name] = entry.state
+        edits[name] = table.clone(entry.state)
+        if (view.capabilities or {}).vrrEdit == false then edits[name].vrr = nil end
+        if not current[name].vrrPolicy then edits[name].vrrPolicy = nil end
       else
         table.insert(missing, entry.connector)
       end
@@ -258,6 +267,7 @@ local function useProfile(which, internal)
 end
 
 local function writeProfiles(request)
+  if (view.capabilities or {}).edit == false then return end
   if not profilePath or busy or view.pending then return end
   local updated = table.clone(profiles)
   local name = request.name
@@ -275,6 +285,8 @@ local function writeProfiles(request)
     for connector, output in pairs(view.detected or {}) do
       local state = table.clone(view.current[connector])
       state.width, state.height, state.mirror = nil, nil, nil
+      state.vrrSelector, state.vrrOverride = nil, nil
+      if (view.capabilities or {}).vrrEdit == false then state.vrr = nil end
       entries[connector] = { connector = connector, make = output.make, model = output.model,
         serial = output.serial, state = state }
     end

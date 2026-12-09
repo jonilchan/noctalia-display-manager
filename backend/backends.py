@@ -3,13 +3,17 @@ import os
 
 from .hyprland import instance_path
 from .hyprland_adapter import HyprlandBackend
-from .interface import DisplayBackend
+from .interface import DisplayBackend, OutputReader
 from .niri import NiriBackend
+from .umbriel import UmbrielBackend, session_socket
+from .umbriel_write import UmbrielWritableBackend, writable_session
 
 
-def select_backend() -> DisplayBackend:
+def select_backend() -> DisplayBackend | OutputReader:
+    if path := session_socket():
+        return UmbrielWritableBackend(path) if writable_session(path) else UmbrielBackend(path)
     if instance := instance_path():
         return HyprlandBackend(instance)
     if socket := os.environ.get("NIRI_SOCKET"):
         return NiriBackend(socket)
-    raise ValueError("Run Noctalia in a supported Niri or Hyprland session")
+    raise ValueError("Run Noctalia in a supported Niri, Hyprland or Umbriel session")

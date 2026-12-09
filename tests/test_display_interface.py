@@ -47,6 +47,7 @@ class AdapterContractTest(unittest.TestCase):
     def test_unknown_adapter_uses_shared_preview_keep_and_rollback(self):
         adapter = Mock(spec=DisplayBackend)
         adapter.id = "example"
+        adapter.can_edit = True
         adapter.session_key = "/example/socket"
         adapter.profile_file = "profiles-example.json"
         adapter.mirror_mode = "none"

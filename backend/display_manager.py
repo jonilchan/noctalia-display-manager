@@ -13,14 +13,26 @@ import uuid
 
 from .backends import select_backend
 from .config_editor import atomic, read
-from .interface import DisplayBackend
+from .interface import DisplayBackend, OutputReader
 from .process import command
 from .state import eligible, identity, matches, save_values, snapshot, target_states
+
+
+def output_view(backend: OutputReader, detected):
+    return {"detected": detected, "current": snapshot(detected),
+            "compositor": backend.id, "mirror": backend.mirror_view(detected),
+            "capabilities": {"edit": backend.can_edit, "mirrorMode": backend.mirror_mode,
+                             "persist": getattr(backend, "persistent", backend.can_edit),
+                             "vrrEdit": getattr(backend, "can_edit_vrr", backend.can_edit),
+                             "vrrPolicies": getattr(backend, "vrr_policies", ())},
+            "profileFile": backend.profile_file}
 
 
 class Session:
     def __init__(self, backend: DisplayBackend | None = None):
         self.backend = backend if backend is not None else select_backend()
+        if not self.backend.can_edit:
+            raise ValueError("This display backend is read-only")
         self.path = Path(os.environ["XDG_RUNTIME_DIR"]) / ("display-manager-" + hashlib.sha256(
             self.backend.session_key.encode()).hexdigest()[:16])
         self.path.mkdir(mode=0o700, exist_ok=True)
@@ -112,11 +124,7 @@ class Session:
                 state["enabled"] != pending["desired"][name]["enabled"]
                 for name, state in pending["before"].items()
             )
-        mirror = self.backend.mirror_view(detected)
-        return {"detected": detected, "current": snapshot(detected), "pending": public_pending,
-                "compositor": self.backend.id, "mirror": mirror,
-                "capabilities": {"mirrorMode": self.backend.mirror_mode},
-                "profileFile": self.backend.profile_file,
+        return {**output_view(self.backend, detected), "pending": public_pending,
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
@@ -209,7 +217,12 @@ class Session:
 
 
 def main(action, raw=None):
-    session = Session()
+    backend = select_backend()
+    if not backend.can_edit:
+        if action != "view":
+            raise ValueError("This display backend is read-only")
+        return {**output_view(backend, backend.outputs()), "pending": None, "status": "ready"}
+    session = Session(backend)
     if action != "timeout":
         session.backend.check_ready()
     with session.lock():

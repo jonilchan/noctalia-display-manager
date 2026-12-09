@@ -1,6 +1,6 @@
 # Noctalia Display Manager
 
-Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend.
+Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend. Umbriel reads displays by default and offers opt-in layout editing and persistence. It supports native VRR policy and optional window-based duplication.
 
 ![Arrangement tab with two test displays](docs/screenshots/panel.png)
 
@@ -25,6 +25,22 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 - `python3` 3.10 or newer and a working systemd user manager with `systemd-run` and `systemctl`. Install Python Pillow for the draggable arrangement canvas (for example, `python3-pillow` on Fedora).
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
+
+### Use Umbriel displays
+
+Run Noctalia inside the Umbriel session. Output inventory is read-only by default. To enable edits, install `wlr-randr` and start Noctalia with `NOCTALIA_UMBRIEL_EDIT=1` in the same standard Wayland session as Umbriel. The plugin previews changes and restores them if canceled or left unconfirmed for 15 seconds. Without an include, **Keep for this session** never writes Umbriel's config. Wake sleeping displays before changing the layout.
+
+For persistence, with Python 3.11 or newer, create a new dedicated `noctalia-displays.toml` containing the following first line:
+
+```toml
+# Managed by Noctalia Display Manager (Umbriel)
+```
+
+List it in the active Umbriel configuration's `[include.optional]` files and set `NOCTALIA_UMBRIEL_MANAGED_FILE` to its absolute path before starting Noctalia. Keep other output rules for the managed connectors out of higher-priority files and runtime overrides. The plugin validates the candidate, backs up the designated include and replaces only that file after confirmation. If Umbriel does not read the expected settings back, the plugin restores the file and attempts to restore the live layout. It never rewrites the main config.
+
+On outputs that expose VRR, **Display Settings** can choose Off, Always, Fullscreen on the active workspace, or Fullscreen on any workspace. The current adaptive-sync activity is shown separately. Preview uses only that output's scoped Umbriel runtime override; managed saves validate and persist the policy before removing the temporary override.
+
+Install `wl-mirror` for **Duplicate**. The plugin verifies a visible fullscreen window on each selected target before keeping its process. This is not native mirroring: changing workspaces may hide the copy. Custom modes and DPMS editing are not managed. Umbriel still needs live session acceptance.
 
 ### Enable Hyprland display changes
 

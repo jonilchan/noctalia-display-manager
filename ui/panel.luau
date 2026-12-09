@@ -595,7 +595,16 @@ local function settingsPage(name, names)
       table.insert(settings, field(tr("rotation"), select({ "0°", "90°", "180°", "270°" }, angle - 1,
         function(i) edit(name, "transform", transforms[tonumber(i) + 1]); render() end, 104)))
     end
-    if output.vrr_supported then
+    local policies = (view.capabilities or {}).vrrPolicies or {}
+    if old.vrrPolicy and #policies > 0 then
+      local values = {}
+      for _, policy in ipairs(policies) do table.insert(values, tr("vrr_policy." .. policy)) end
+      local index = table.find(policies, fields.vrrPolicy or old.vrrPolicy) or 1
+      table.insert(settings, field(tr("vrr"), select(values, index - 1, function(i)
+        edit(name, "vrrPolicy", policies[tonumber(i) + 1]); render()
+      end)))
+      table.insert(settings, muted(tr(output.vrr_enabled and "vrr_active" or "vrr_inactive")))
+    elseif output.vrr_supported and (view.capabilities or {}).vrrEdit ~= false then
       local vrr = if fields.vrr == nil then old.vrr else fields.vrr
       table.insert(settings, field(tr("vrr"), ui.toggle({ checked = vrr == true, onChange = function(value)
         edit(name, "vrr", value == "true"); render()
@@ -725,12 +734,39 @@ local function previewActions(pending)
     row({ ui.glyph({ name = "clock", size = 16, color = "primary" }),
       ui.label({ text = tr("revert_in") .. " " .. tostring(seconds) .. " s", flexGrow = 1, fontWeight = "semibold" }),
       button(tr("restore"), function() send("restore", { payload = { id = pending.id } }) end, waiting),
-      button(tr("keep"), function() send("keep", { payload = { id = pending.id, approved = approved } }) end,
+      button(tr((view.capabilities or {}).persist == false and "keep_session" or "keep"), function() send("keep", { payload = { id = pending.id, approved = approved } }) end,
         waiting and allowed, true),
     }),
     ui.progress({ height = 3, radius = 2, progress = math.clamp(seconds / 15, 0, 1),
       fill = "primary", track = "outline_variant/0.35" }),
   })
+end
+
+local function readOnlyOutputs(names)
+  local children = { card({ label(tr("read_only_title")), muted(tr("read_only_detail")) }) }
+  if #names == 0 then table.insert(children, card({ label(tr("no_outputs")) })) end
+  for _, name in ipairs(names) do
+    local output = view.detected[name]
+    local status = if not output.enabled then "output_disabled"
+      elseif not output.powered then "output_asleep" else "output_active"
+    local identity = table.concat({ output.make or "", output.model or "" }, " ")
+    local lines = { label(name .. " · " .. tr(status)) }
+    if identity:match("%S") then table.insert(lines, muted(identity)) end
+    if output.logical then
+      local geometry = output.logical
+      table.insert(lines, muted(string.format("%s×  ·  X %d  Y %d", geometry.scale, geometry.x, geometry.y)))
+    end
+    if output.current_mode ~= nil then
+      table.insert(lines, field(tr("current_mode"), label(modeString(output.modes[output.current_mode + 1]) .. " Hz")))
+    end
+    if #output.modes > 0 then
+      local modes = {}
+      for _, mode in ipairs(output.modes) do table.insert(modes, modeString(mode)) end
+      table.insert(lines, muted(tr("available_modes") .. " · " .. table.concat(modes, "  /  ")))
+    end
+    table.insert(children, card(lines))
+  end
+  return children
 end
 
 render = function()
@@ -743,8 +779,9 @@ render = function()
   if not selected or not (view.detected or {})[selected] then selected = names[1] end
   local pending = view.pending
   local busy = view.status == "applying"
-  local arrangement = not pending and selected and arrangementPage(selected, names) or {}
-  local showArrangement = tab == "arrangement" and not pending and not busy and selected ~= nil
+  local readOnly = (view.capabilities or {}).edit == false
+  local arrangement = not readOnly and not pending and selected and arrangementPage(selected, names) or {}
+  local showArrangement = not readOnly and tab == "arrangement" and not pending and not busy and selected ~= nil
   local children = {}
   if pending then
     table.insert(children, section(tr("arrangement"), diagram(names)))
@@ -758,6 +795,8 @@ render = function()
         field(tr("allow_additions"), ui.toggle({ checked = approved, enabled = not busy,
           onChange = function(value) approved = value == "true"; render() end })) }))
     end
+  elseif readOnly then
+    children = readOnlyOutputs(names)
   elseif #names == 0 then
     table.insert(children, card({ label(tr(view.detected and "no_outputs" or "loading_outputs")) }))
   elseif busy then
@@ -773,7 +812,7 @@ render = function()
   end
   local status = localError or view.status
   if status and status ~= "ready" and status ~= "preview" and status ~= "applying" and status ~= "saved"
-      and (tab ~= "mirror" or status == "error") then
+      and (readOnly or tab ~= "mirror" or status == "error") then
     local messages = { label(tr("status." .. status)) }
     if view.detail and view.detail ~= "" then table.insert(messages, muted(view.detail)) end
     table.insert(children, 1, card(messages))
@@ -794,7 +833,7 @@ render = function()
   local layout = { row(toolbar) }
   if pending then
     table.insert(layout, previewActions(pending))
-  else
+  elseif not readOnly then
     local tabs = {}
     for _, name in ipairs({ "arrangement", "displays", "profiles", "mirror" }) do
       table.insert(tabs, ui.button({ text = tr(name), flexGrow = name == "displays" and 1.35 or 1, controlSize = "sm",
@@ -811,11 +850,11 @@ render = function()
   if not showArrangement then
     table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11, flexGrow = 1 }, children))
   end
-  if not pending and (tab == "arrangement" or tab == "displays") and #names > 0 then
+  if not readOnly and not pending and (tab == "arrangement" or tab == "displays") and #names > 0 then
     local changed = next(draft) ~= nil
     local actions = { ui.spacer({ flexGrow = 1 }) }
     if changed then
-      actions[1] = ui.label({ text = tr("apply_hint"), fontSize = 11, maxLines = 2,
+      actions[1] = ui.label({ text = tr((view.capabilities or {}).persist == false and "apply_session_hint" or "apply_hint"), fontSize = 11, maxLines = 2,
         color = "on_surface_variant", flexGrow = 1 })
       table.insert(actions, iconButton("restore", tr("reset"), function()
         draft = {}; localError = nil; revision += 1; render()
