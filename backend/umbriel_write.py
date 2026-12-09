@@ -13,6 +13,7 @@ from .interface import MirrorMode
 from .umbriel_mirror import UmbrielMirror
 from .state import geometry, identity, matches, mode_value, snapshot, validate_layout
 from .umbriel import UmbrielBackend, read_reply
+from .wlr_randr import arguments
 from .umbriel_vrr import POLICIES, VRR_KEYS, policy_snapshot, set_policy, vrr_changes
 
 try:
@@ -31,17 +32,6 @@ def writable_session(path):
     # Both protocols must address the same session; never guess for a custom socket.
     expected = Path(runtime) / f"umbriel-{display}.sock"
     return os.environ.get("NOCTALIA_UMBRIEL_EDIT") == "1" and Path(path) == expected
-
-
-def arguments(layout, names):
-    args = []
-    for name in names:
-        state = layout[name]
-        args.extend(("--output", name, "--on" if state["enabled"] else "--off"))
-        if state["enabled"]:
-            args.extend(("--mode", state["mode"] + "Hz", "--pos", f"{state['x']},{state['y']}",
-                         "--scale", str(state["scale"]), "--transform", state["transform"]))
-    return args
 
 
 def policy(state):

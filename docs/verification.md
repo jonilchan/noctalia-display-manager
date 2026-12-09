@@ -95,3 +95,18 @@ The mocks exercise command ordering, rejection and rollback. They are not a live
 ## Scroll on the N5100 (pending live acceptance)
 
 Follow the Sway runtime checklist in a separate Scroll session using `scrollmsg -t get_outputs`. Check that the panel uses the Scroll profile list, and that a timeout can restore the layout after the panel closes. Test on a Scroll Wayland session with both the standard socket and a custom `SCROLLSOCK` if used. Check that the Scroll config remains unchanged and a saved profile can be reapplied after restart. Do not treat Sway results or these Scroll IPC fixtures as a live Scroll pass.
+
+
+## Labwc on the N5100 (pending live acceptance)
+
+Use `wlr-randr` 0.5 or newer, a laptop panel plus external monitor, and a spare TTY. Check both default read-only and opt-in edit mode.
+
+| Test | Expected result |
+| --- | --- |
+| Plug and unplug the external monitor | Inventory updates within a poll; no invented DPMS state |
+| Preview advertised refresh, negative position, rotation and fractional scale | The dry run succeeds before changing outputs; readback agrees |
+| Close Noctalia or wait 15 seconds without keeping the preview | The independent timer restores the previous layout |
+| Try editing with own Kanshi instance running, or unplug during a preview | Refuses concurrent ownership; reports interruption instead of silently keeping new settings |
+| Keep the layout, restart Labwc, then reapply a saved profile | Compositor config files are unchanged; the Noctalia preset remains available |
+
+The package JSON, command arguments and rollback were exercised with fixtures. Live Labwc and physical hardware remain untested.

@@ -4,6 +4,7 @@ import os
 from .hyprland import instance_path
 from .hyprland_adapter import HyprlandBackend
 from .interface import DisplayBackend, OutputReader
+from .labwc import LabwcBackend, LabwcReader, labwc_session
 from .niri import NiriBackend
 from .scroll import ScrollBackend, scroll_socket
 from .sway import SwayBackend, sway_socket
@@ -20,6 +21,8 @@ def select_backend() -> DisplayBackend | OutputReader:
         return ScrollBackend(socket)
     if socket := sway_socket():
         return SwayBackend(socket)
+    if session := labwc_session():
+        return LabwcBackend(*session) if os.environ.get("NOCTALIA_LABWC_EDIT") == "1" else LabwcReader(*session)
     if socket := os.environ.get("NIRI_SOCKET"):
         return NiriBackend(socket)
-    raise ValueError("Run Noctalia in a supported Niri, Hyprland, Umbriel, Sway or Scroll session")
+    raise ValueError("Run Noctalia in a supported Niri, Hyprland, Umbriel, Sway, Scroll or Labwc session")

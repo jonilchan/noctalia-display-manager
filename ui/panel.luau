@@ -748,7 +748,7 @@ local function readOnlyOutputs(names)
   for _, name in ipairs(names) do
     local output = view.detected[name]
     local status = if not output.enabled then "output_disabled"
-      elseif not output.powered then "output_asleep" else "output_active"
+      elseif output.powered == false then "output_asleep" else "output_active"
     local identity = table.concat({ output.make or "", output.model or "" }, " ")
     local lines = { label(name .. " · " .. tr(status)) }
     if identity:match("%S") then table.insert(lines, muted(identity)) end
