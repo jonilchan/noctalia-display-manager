@@ -2,9 +2,9 @@
 
 Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend.
 
-![Arrangement tab with two test displays](panel.png)
+![Arrangement tab with two test displays](docs/screenshots/panel.png)
 
-[Display Settings](settings.png) · [Preview countdown](preview.png) · [Identify overlay](identify.png)
+[Display Settings](docs/screenshots/settings.png) · [Preview countdown](docs/screenshots/preview.png) · [Identify overlay](docs/screenshots/identify.png)
 
 ## Plugin
 
@@ -93,9 +93,14 @@ Saving a custom profile records the active duplication group. Hyprland shows the
 - Profiles are stored per compositor under Noctalia's plugin data directory. Niri uses the existing `profiles.json` and Hyprland uses `profiles-hyprland.json`.
 - The timer and preview use a private per-session directory in `$XDG_RUNTIME_DIR`.
 
-See [verification.md](verification.md) for the test matrix and hardware coverage.
+See [the verification notes](docs/verification.md) for the test matrix and hardware coverage.
 
 ## Development
+
+- `plugin.toml` is the plugin manifest; it points to the Luau entry scripts in `ui/`.
+- The Python helpers remain at the plugin root, including the documented `display_manager.py` command and the files copied by the rollback timer.
+- `translations/` holds localized text, `tests/` holds Python tests, and `docs/` holds verification notes and screenshots.
+- Keep `thumbnail.webp` at the root for the plugin store.
 
 ```sh
 python3 -m unittest discover -s tests -v
