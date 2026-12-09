@@ -34,6 +34,19 @@
 
 The automated tests cover fractional geometry, exact refresh formatting, overlap, the last-output guard, multi-output command ordering, rollback failure isolation, stale timers, top-level includes, ambiguous identifiers, byte-preserving edits, backups, and invalid or concurrently changed configurations.
 
+## Hyprland 0.57.2
+
+Verified in an isolated compositor with a nested Wayland output and two Hyprland headless outputs. Noctalia 5.6.0 ran with separate configuration and state during panel testing.
+
+- Previewed a three-output arrangement including 125% scale, checked compositor readback and restored the original layout on cancel.
+- Started and saved a native group with two mirror targets. Both targets returned after restarting the compositor and recreating the virtual outputs.
+- Let the 15-second systemd timer fire without the panel. Direct IPC readback confirmed the original mirror group was restored before the helper was queried.
+- Removed a mirror target during a preview. The helper restored the surviving target and closed the transaction.
+- Forced a conflicting monitor rule during reload. Confirmation failed, the original managed file was recovered byte for byte, and the previous live layout returned.
+- Opened Profiles in Noctalia, previewed Extend and verified the floating confirmation remained visible after the panel closed.
+
+Physical Hyprland displays and releases other than 0.57.2 remain untested.
+
 Run from the plugin directory:
 
 ```sh

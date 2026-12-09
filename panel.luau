@@ -181,7 +181,7 @@ local function staticDiagram(names)
     local old = view.current[name]
     local fields = draft[name] or {}
     local enabled = if fields.enabled == nil then old.enabled else fields.enabled
-    local state = enabled and geometry(name)
+    local state = enabled and not (old.mirror and old.mirror ~= "") and geometry(name)
     if state and state.x and state.y and math.abs(state.x) < 2^31 and math.abs(state.y) < 2^31 then
       minX, maxX = math.min(minX, state.x), math.max(maxX, state.x + state.width)
       maxHeight = math.max(maxHeight, state.height)
@@ -235,7 +235,7 @@ local function arrangementItems(names)
     local old = view.current[name]
     local enabled = (draft[name] or {}).enabled
     if enabled == nil then enabled = old.enabled end
-    local state = enabled and geometry(name)
+    local state = enabled and not (old.mirror and old.mirror ~= "") and geometry(name)
     if state and state.x and state.y and math.abs(state.x) < 2^31 and math.abs(state.y) < 2^31 then
       state.name, state.number = name, number
       table.insert(items, state)
@@ -529,7 +529,9 @@ local function arrangementPage(name, names)
     local placement = { field(tr("coordinates"), pos) }
     local anchors = {}
     for _, other in ipairs(names) do
-      if other ~= name and view.current[other].enabled and (draft[other] or {}).enabled ~= false then
+      local otherState = view.current[other]
+      if other ~= name and otherState.enabled and not (otherState.mirror and otherState.mirror ~= "")
+          and (draft[other] or {}).enabled ~= false then
         table.insert(anchors, other)
       end
     end
@@ -649,7 +651,7 @@ end
 
 local function mirrorPage(names)
   local info = view.mirror or {}
-  local children = { muted(tr("mirror_window_hint")) }
+  local children = { muted(tr(info.native and "mirror_native_hint" or "mirror_window_hint")) }
   if info.status == "running" then
     table.insert(children, field(tr("mirror_source"), label(info.source)))
     table.insert(children, field(tr("mirror_target"), label(table.concat(info.targets, ", "))))

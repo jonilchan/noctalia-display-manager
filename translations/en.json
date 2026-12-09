@@ -75,6 +75,7 @@
   "loading_outputs": "Reading displays…",
   "mirror": "Duplicate",
   "mirror_window_hint": "The target shows a fullscreen copy. Switching its workspace can hide the copy.",
+  "mirror_native_hint": "Hyprland mirrors selected displays. Apply the preview to save the group.",
   "mirror_source": "Source display",
   "mirror_target": "Target displays",
   "mirror_start": "Start duplication",

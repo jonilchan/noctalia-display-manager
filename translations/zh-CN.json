@@ -75,6 +75,7 @@
   "loading_outputs": "正在读取显示器…",
   "mirror": "复制",
   "mirror_window_hint": "目标屏通过全屏窗口显示复制画面，切换目标屏的工作区可能会隐藏画面。",
+  "mirror_native_hint": "Hyprland 会直接复制画面。预览并确认后保存复制组。",
   "mirror_source": "源显示器",
   "mirror_target": "目标显示器",
   "mirror_start": "开始复制",

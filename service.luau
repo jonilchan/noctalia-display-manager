@@ -1,6 +1,6 @@
 local helper = noctalia.pluginDir() .. "/display_manager.py"
 local dataDir = noctalia.pluginDataDir()
-local profilePath = dataDir and dataDir .. "/profiles.json"
+local profilePath
 local view = {}
 local busy, refreshNeeded = nil, false
 local queuedAction, reviewId = nil, nil
@@ -18,12 +18,12 @@ local function mirrorIdentity()
   return mirror.source, table.concat(mirror.targets or {}, ",")
 end
 
-if profilePath then
-  local raw = noctalia.readFile(profilePath)
-  if raw then profiles = noctalia.json.decode(raw) or {} end
-end
-
 local function replaceView(fresh, keptProfile)
+  if dataDir and fresh.compositor ~= view.compositor then
+    profilePath = dataDir .. (fresh.compositor == "hyprland" and "/profiles-hyprland.json" or "/profiles.json")
+    local raw = noctalia.readFile(profilePath)
+    profiles = raw and noctalia.json.decode(raw) or {}
+  end
   local previous = view.pending
   local pending = fresh.pending
   expiresMs = nil
@@ -47,7 +47,8 @@ end
 local function publish()
   local pending = view.pending
   view.reviewOnOutputs = pending ~= nil and
-    (pending.outputSetChanged == true or pending.profile == true or profileName ~= nil or pending.id == reviewId)
+    (pending.outputSetChanged == true or pending.profile == true or profileName ~= nil or pending.id == reviewId
+      or (view.compositor == "hyprland" and pending.duplicationChanged == true))
   noctalia.state.set("displayView", view)
   if view.reviewOnOutputs then
     if reviewId ~= pending.id then
@@ -273,7 +274,7 @@ local function writeProfiles(request)
     local entries = {}
     for connector, output in pairs(view.detected or {}) do
       local state = table.clone(view.current[connector])
-      state.width, state.height = nil, nil
+      state.width, state.height, state.mirror = nil, nil, nil
       entries[connector] = { connector = connector, make = output.make, model = output.model,
         serial = output.serial, state = state }
     end
@@ -345,9 +346,11 @@ function update()
 end
 
 noctalia.setUpdateInterval(250)
--- runStream currently takes a shell string. This command and the retry delay are fixed.
-noctalia.runStream("while command -v niri >/dev/null; do niri msg --json event-stream 2>/dev/null; sleep 2; done",
+-- The helper emits a change event for the compositor attached to this session.
+local helperArg = "'" .. helper:gsub("'", "'\\''") .. "'"
+noctalia.runStream("while true; do python3 " .. helperArg .. " events 2>/dev/null; sleep 2; done",
   function(line)
+    if line == "outputs" then run("view"); return end
     local event = noctalia.json.decode(line)
     if type(event) == "table" and event.OutputsChanged then run("view") end
   end)

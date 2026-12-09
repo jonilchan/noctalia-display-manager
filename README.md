@@ -1,6 +1,6 @@
 # Noctalia Display Manager
 
-Manage Niri displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or place displays using logical coordinates. VRR appears on outputs that report support.
+Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend.
 
 ![Arrangement tab with two test displays](panel.png)
 
@@ -19,12 +19,26 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 ## Requirements
 
-- `niri` 25.11 or newer. Development and nested testing use Niri 26.04.
+- Niri 25.11 or newer, or Hyprland 0.57.2 with a Lua configuration. Development and nested testing use Niri 26.04 and Hyprland 0.57.2.
 - Noctalia 5 with plugin API 43 or newer. Development uses Noctalia 5.6.0.
-- Optional `wl-mirror` 0.18 or newer for display duplication.
+- Optional `wl-mirror` 0.18 or newer for Niri display duplication.
 - `python3` 3.10 or newer and a working systemd user manager with `systemd-run` and `systemctl`. Install Python Pillow for the draggable arrangement canvas (for example, `python3-pillow` on Fedora).
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
+
+### Enable Hyprland display changes
+
+Start Noctalia inside Hyprland so it inherits `WAYLAND_DISPLAY` and `HYPRLAND_INSTANCE_SIGNATURE`. The plugin can list displays before you enable editing. To grant it control over specific outputs, generate a separate file from a terminal inside the Hyprland session. Replace the connector names with the ones shown by `hyprctl monitors all`.
+
+```sh
+(
+    set -o noclobber
+    python3 /path/to/noctalia-display-manager/display_manager.py hypr-template eDP-1 DP-1 \
+        > "${XDG_CONFIG_HOME:-$HOME/.config}/hypr/noctalia-displays.lua"
+)
+```
+
+Add `require("noctalia-displays")` at the end of your main Hyprland Lua configuration, then run `hyprctl reload`. Give the generated file sole control of the enrolled connectors by removing any other rules that specifically target them. Keep connectors with custom settings such as HDR, ICC or per-output VRR outside the managed file. The plugin reads and writes the generated file and leaves the main Lua configuration under your control.
 
 ## Install
 
@@ -64,17 +78,19 @@ binds {
 
 ## Duplicate a display
 
-Enable at least two displays, open **Duplicate**, select a source and one or more targets, and click **Start duplication**. **Stop duplication** closes the group's mirror windows. Disabling or unplugging a target removes only that target. Losing the source stops the group.
+Enable at least two displays, open **Duplicate**, select a source and one or more targets, and click **Start duplication**. Disabling or unplugging a target removes only that target. Losing the source stops the group.
 
 Niri exposes no native output-duplication mode. The plugin opens a fullscreen `wl-mirror` window on each selected target and preserves the source aspect ratio. Switching the target's workspace or entering Overview can hide the mirror. Duplication does not write display settings to KDL.
 
-Saving a custom profile records the active duplication group. Applying a profile previews display settings and changes the group when you choose **Keep and save**. Canceling or timing out restores the previous group along with the layout. Built-in profiles and older custom profiles restore normal extended/solo behavior and stop duplication on confirmation. Displays outside a profile's duplication group remain independent. Reconnect all displays listed in a saved duplication group before applying it.
+On Hyprland, Start and Stop preview a native mirror change. Choose **Keep and save** to save the group along with the layout. The first release supports one source and multiple targets.
+
+Saving a custom profile records the active duplication group. Hyprland shows the new group during preview and Niri switches groups on confirmation. Canceling or timing out restores the previous group along with the layout. The built-in profiles restore normal extended or single-display behavior. Displays outside a profile's duplication group remain independent. Reconnect all displays listed in a saved duplication group before applying it.
 
 ## Files
 
 - Settings are written to the matching `output` blocks in `$NIRI_CONFIG` or the default `$XDG_CONFIG_HOME/niri/config.kdl` and its includes. A new block requires approval of the destination displayed in the panel.
 - A `.display-manager-<transaction>.bak` backup is created next to each edited file before replacement.
-- Profiles are stored in `profiles.json` under Noctalia's plugin data directory.
+- Profiles are stored per compositor under Noctalia's plugin data directory. Niri uses the existing `profiles.json` and Hyprland uses `profiles-hyprland.json`.
 - The timer and preview use a private per-session directory in `$XDG_RUNTIME_DIR`.
 
 See [verification.md](verification.md) for the test matrix and hardware coverage.

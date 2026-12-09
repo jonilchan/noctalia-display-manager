@@ -1,4 +1,4 @@
-"""Niri output transactions and systemd-owned rollback."""
+"""Display transactions and systemd-owned rollback."""
 from contextlib import contextmanager
 import fcntl
 import hashlib
@@ -12,6 +12,7 @@ import time
 import uuid
 
 from config_editor import Config, atomic, read, root_config
+from hyprland import Hyprland, instance_path, render
 from mirror import Mirror, eligible
 
 
@@ -52,6 +53,8 @@ def snapshot(detected):
             state["transform"] = transform
         if output.get("vrr_supported"):
             state["vrr"] = output.get("vrr_enabled", False)
+        if "mirror" in output:
+            state["mirror"] = output["mirror"]
         result[name] = state
     return result
 
@@ -65,7 +68,7 @@ def geometry(state, modes):
 
 
 def validate_layout(states):
-    active = [(name, state) for name, state in states.items() if state["enabled"]]
+    active = [(name, state) for name, state in states.items() if state["enabled"] and not state.get("mirror")]
     if not active:
         raise ValueError("Keep at least one display enabled")
     for index, (name, a) in enumerate(active):
@@ -77,7 +80,7 @@ def validate_layout(states):
                 raise ValueError(f"Displays overlap: {name}, {other}")
 
 
-def target_states(detected, edits):
+def target_states(detected, edits, *, check_layout=True):
     if not isinstance(edits, dict) or not edits or any(not isinstance(edit, dict) for edit in edits.values()):
         raise ValueError("Select at least one matching display")
     before = snapshot(detected)
@@ -85,6 +88,8 @@ def target_states(detected, edits):
     for name, edit in edits.items():
         if name not in detected:
             raise ValueError(f"Display disconnected: {name}")
+        if set(edit) - {"enabled", "mode", "scale", "x", "y", "transform", "vrr"}:
+            raise ValueError(f"Unsupported display setting for {name}")
         if type(edit.get("enabled", True)) is not bool:
             raise ValueError("Invalid enabled value")
         old = before[name]
@@ -109,6 +114,8 @@ def target_states(detected, edits):
             raise ValueError(f"Invalid scale for {name}")
         if any(type(state[key]) is not int for key in ("x", "y")):
             raise ValueError(f"Coordinates must be integers: {name}")
+        if any(not -(2**31) <= state[key] < 2**31 for key in ("x", "y")):
+            raise ValueError(f"Position out of range: {name}")
         if state["transform"] not in TRANSFORMS.values():
             raise ValueError(f"Unknown transform for {name}")
         if "vrr" in edit and (type(edit["vrr"]) is not bool or not detected[name].get("vrr_supported")):
@@ -120,7 +127,8 @@ def target_states(detected, edits):
         except OverflowError as exc:
             raise ValueError(f"Scale is too small for {name}") from exc
         desired[name] = state
-    validate_layout(desired)
+    if check_layout:
+        validate_layout(desired)
     return before, desired
 
 
@@ -184,7 +192,8 @@ def matches(expected, actual):
     return all(name in actual and all(
         abs(actual[name].get(key, 0) - value) < 0.001 if key == "scale"
         else actual[name].get(key) == value
-        for key, value in state.items() if key not in ("width", "height"))
+        for key, value in state.items() if key not in ("width", "height")
+        and not (state.get("mirror") and key in ("x", "y")))
         for name, state in expected.items())
 
 
@@ -194,13 +203,44 @@ def fingerprints(config):
 
 class Session:
     def __init__(self):
-        socket = os.environ["NIRI_SOCKET"]
+        instance = instance_path()
+        self.hypr = Hyprland(instance) if instance else None
+        socket = str(instance) if instance else os.environ.get("NIRI_SOCKET")
+        if not socket:
+            raise ValueError("Run Noctalia in a supported Niri or Hyprland session")
         self.path = Path(os.environ["XDG_RUNTIME_DIR"]) / ("display-manager-" + hashlib.sha256(socket.encode()).hexdigest()[:16])
         self.path.mkdir(mode=0o700, exist_ok=True)
         self.marker = self.path / "pending.json"
         self.status = self.path / "status.json"
         self.saved = self.path / "saved.json"
         self.mirror = Mirror(self.path, command)
+
+    def detect(self):
+        return self.hypr.outputs() if self.hypr else outputs()
+
+    def duplication(self, detected):
+        return self.hypr.group(detected) if self.hypr else self.mirror.plan(detected)
+
+    def apply_layout(self, wanted, current, touched, *, best_effort=False):
+        if not self.hypr:
+            return apply_states(wanted, current, touched, best_effort=best_effort)
+        self.hypr.apply(wanted, touched)
+        self.hypr.wait_for(lambda: matches(wanted, snapshot(self.detect())),
+                           "Hyprland did not apply the requested display layout")
+        return []
+
+    def apply_group_to_layout(self, desired, group, before, edits):
+        targets = group["targets"] if group else []
+        right = max((state["x"] + state["width"] for name, state in desired.items()
+                     if state["enabled"] and name not in targets and not state.get("mirror")), default=0)
+        for name, state in desired.items():
+            if not state["enabled"]:
+                continue
+            state["mirror"] = group["source"] if name in targets else ""
+            if before.get(name, {}).get("mirror") and not state["mirror"] and not {"x", "y"} <= edits.get(name, {}).keys():
+                state["x"], state["y"] = right, 0
+                right += state["width"]
+        validate_layout(desired)
 
     @contextmanager
     def lock(self):
@@ -218,6 +258,25 @@ class Session:
         atomic(self.status, json.dumps({"status": status, "detail": detail}))
         self.marker.unlink(missing_ok=True)
 
+    def preview_valid(self, pending):
+        detected = self.detect()
+        if ({name: identity(output) for name, output in detected.items()} != pending["identities"]
+                or not matches(pending["desired"], snapshot(detected))):
+            return False
+        if not pending["files"]:
+            return True
+        try:
+            if self.hypr:
+                if self.hypr.path.is_symlink():
+                    return False
+                source = read(self.hypr.path)
+                current = {str(self.hypr.path): hashlib.sha256(source.encode()).hexdigest()}
+            else:
+                current = fingerprints(Config(root_config()))
+        except (OSError, ValueError):
+            return False
+        return current == pending["files"]
+
     def stop_timer(self, pending):
         subprocess.run(["systemctl", "--user", "stop", pending["unit"] + ".timer"],
                        capture_output=True, timeout=3, check=False)
@@ -227,22 +286,29 @@ class Session:
         for filename, change in reversed(list(pending.get("writes", {}).items())):
             path = Path(filename)
             try:
-                if read(path) == change["new"]:
+                if not path.is_symlink() and read(path) == change["new"]:
                     atomic(path, read(Path(change["backup"])), change["permissions"])
             except OSError as exc:
                 failures.append(f"{path}: {exc}")
         try:
-            detected = outputs()
+            if self.hypr and pending.get("writes"):
+                self.hypr.reload()
+            detected = self.detect()
             current = snapshot(detected)
             wanted = {name: state for name, state in pending["before"].items()
                       if name in detected and identity(detected[name]) == pending["identities"][name]}
+            if self.hypr:
+                enabled = {name for name, state in wanted.items() if state["enabled"]}
+                group = eligible(pending.get("mirrorBefore"), enabled)
+                if group != pending.get("mirrorBefore"):
+                    self.apply_group_to_layout(wanted, group, pending["before"], {})
             affected = [name for name, state in wanted.items() if not matches({name: state}, current)]
-            failures.extend(apply_states(wanted, current, affected, best_effort=True))
-            restored = outputs()
+            failures.extend(self.apply_layout(wanted, current, affected, best_effort=True))
+            restored = self.detect()
             active = snapshot(restored)
             if not matches(wanted, active):
-                failures.append("Niri did not restore all available displays")
-            if "mirrorBefore" in pending:
+                failures.append("The compositor did not restore all available displays")
+            if not self.hypr and "mirrorBefore" in pending:
                 matching = {name for name in wanted if name in active and active[name]["enabled"]}
                 self.mirror.apply(eligible(pending["mirrorBefore"], matching), restored)
             missing = set(pending["before"]) - set(wanted)
@@ -253,7 +319,7 @@ class Session:
         self.finish(pending, "restore_failed" if failures else "restored", "\n".join(failures))
 
     def view(self):
-        detected = outputs()
+        detected = self.detect()
         pending = self.pending()
         public_pending = None
         if pending:
@@ -268,26 +334,42 @@ class Session:
                 state["enabled"] != pending["desired"][name]["enabled"]
                 for name, state in pending["before"].items()
             )
+        if self.hypr:
+            group = self.duplication(detected)
+            mirror = {"status": "running" if group else "idle", "available": True, "native": True,
+                      "targets": [], **(group or {})}
+        else:
+            mirror = self.mirror.view(detected)
         return {"detected": detected, "current": snapshot(detected), "pending": public_pending,
-                "mirror": self.mirror.view(detected),
+                "compositor": "hyprland" if self.hypr else "niri", "mirror": mirror,
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
-    def preview(self, edits, *, profile=False, duplication=None) -> bool:
+    def preview(self, edits, *, profile=False, duplication=None, mirror_action=False) -> bool:
         if self.pending():
             raise ValueError("A preview is already in progress")
-        detected = outputs()
-        before, desired = target_states(detected, edits)
-        changed = {name: state for name, state in desired.items() if state != before[name]}
-        mirror_before = self.mirror.plan(detected)
+        detected = self.detect()
+        before, desired = target_states(detected, edits, check_layout=not self.hypr)
+        mirror_before = self.duplication(detected)
         enabled_after = {name for name, state in desired.items() if state["enabled"]}
-        mirror_after = (self.mirror.check(duplication, enabled_after) if profile
+        check_group = self.hypr.check_group if self.hypr else self.mirror.check
+        mirror_after = (check_group(duplication, enabled_after) if profile or mirror_action
                         else eligible(mirror_before, enabled_after))
+        if self.hypr:
+            self.apply_group_to_layout(desired, mirror_after, before, edits)
+            changed = {name: state for name, state in desired.items() if not matches({name: state}, before)}
+        else:
+            changed = {name: state for name, state in desired.items() if state != before[name]}
         if not changed and mirror_after == mirror_before:
             return False
         persisted = {name: save_values(state, before[name], detected[name]) for name, state in changed.items()}
         approvals, files = [], {}
-        if changed:
+        if self.hypr:
+            managed, source = self.hypr.config()
+            if missing := set(changed) - set(managed):
+                raise ValueError("These Hyprland outputs are outside the managed file: " + ", ".join(sorted(missing)))
+            files = {str(self.hypr.path): hashlib.sha256(source.encode()).hexdigest()}
+        elif changed:
             config = Config(root_config())
             updates, approvals = config.plan(persisted, detected)
             config.validate(updates)
@@ -299,21 +381,22 @@ class Session:
                    "identities": {name: identity(output) for name, output in detected.items()},
                    "files": files, "profile": profile, "mirrorBefore": mirror_before, "mirrorAfter": mirror_after}
         # Use a stable copy because the plugin store can replace the installed directory.
-        for script in ("display_manager.py", "config_editor.py", "mirror.py"):
+        for script in ("display_manager.py", "config_editor.py", "mirror.py", "hyprland.py"):
             atomic(self.path / script, read(Path(__file__).with_name(script)))
         self.record(pending)
         armed = False
         try:
+            environment = ("HYPRLAND_INSTANCE_SIGNATURE", "XDG_CONFIG_HOME", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR") if self.hypr else (
+                "NIRI_SOCKET", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")
             command("systemd-run", "--user", "--quiet", f"--unit={unit}", "--on-active=15s",
-                    "--timer-property=AccuracySec=100ms", f"--setenv=NIRI_SOCKET={os.environ['NIRI_SOCKET']}",
-                    f"--setenv=XDG_RUNTIME_DIR={os.environ['XDG_RUNTIME_DIR']}",
-                    *([f"--setenv=WAYLAND_DISPLAY={os.environ['WAYLAND_DISPLAY']}"] if os.environ.get("WAYLAND_DISPLAY") else []),
+                    "--timer-property=AccuracySec=100ms",
+                    *(f"--setenv={key}={os.environ[key]}" for key in environment if os.environ.get(key)),
                     sys.executable, str(self.path / "display_manager.py"), "timeout", transaction)
             armed = True
-            apply_states(desired, before, changed)
-            observed = snapshot(outputs())
+            self.apply_layout(desired, before, changed)
+            observed = snapshot(self.detect())
             if not matches(desired, observed):
-                raise ValueError("Niri did not apply the requested mode, scale or layout")
+                raise ValueError("The compositor did not apply the requested mode, scale or layout")
             atomic(self.status, json.dumps({"status": "preview", "detail": ""}))
             return True
         except Exception:
@@ -328,13 +411,13 @@ class Session:
         if pending["approvals"] and not approved:
             raise ValueError("Approve the listed configuration paths first")
         try:
-            detected = outputs()
+            detected = self.detect()
             if ({name: identity(o) for name, o in detected.items()} != pending["identities"]
                     or not matches(pending["desired"], snapshot(detected))):
                 raise ValueError("Outputs changed during preview")
             saved = self.write_layout(pending) if pending["changed"] else None
-            if pending.get("profile") or pending.get("mirrorBefore") != pending.get("mirrorAfter"):
-                self.mirror.apply(pending.get("mirrorAfter"), outputs())
+            if not self.hypr and (pending.get("profile") or pending.get("mirrorBefore") != pending.get("mirrorAfter")):
+                self.mirror.apply(pending.get("mirrorAfter"), self.detect())
             if saved:
                 atomic(self.saved, json.dumps(saved))
             self.finish(pending, "saved")
@@ -345,6 +428,24 @@ class Session:
             self.stop_timer(pending)
 
     def write_layout(self, pending):
+        if self.hypr:
+            managed, source = self.hypr.config()
+            if {str(self.hypr.path): hashlib.sha256(source.encode()).hexdigest()} != pending["files"]:
+                raise ValueError("The managed Hyprland display configuration changed during preview")
+            changed = {name: pending["desired"][name] for name in pending["changed"]}
+            managed.update(changed)
+
+            def record(writes):
+                pending["writes"] = writes
+                self.record(pending)
+
+            def verified():
+                detected = self.detect()
+                return ({name: identity(output) for name, output in detected.items()} == pending["identities"]
+                        and matches(pending["desired"], snapshot(detected)))
+
+            self.hypr.write(managed, source, pending["id"], record, verified)
+            return changed
         config = Config(root_config())
         if fingerprints(config) != pending["files"]:
             raise ValueError("Configuration changed during preview")
@@ -370,6 +471,8 @@ class Session:
 
 def main(action, raw=None):
     session = Session()
+    if session.hypr and action != "timeout":
+        session.hypr.verify_version()
     with session.lock():
         pending = session.pending()
         if action == "timeout":
@@ -381,12 +484,11 @@ def main(action, raw=None):
             session.stop_timer(pending)
             pending = None
         if action == "view":
-            if pending and (not matches(pending["desired"], snapshot(outputs()))
-                            or (pending["files"] and fingerprints(Config(root_config())) != pending["files"])):
+            if pending and not session.preview_valid(pending):
                 session.restore(pending)
                 session.stop_timer(pending)
                 atomic(session.status, json.dumps({"status": "interrupted",
-                       "detail": "Outputs or Niri configuration changed during preview"}))
+                       "detail": "Outputs or configuration changed during preview"}))
         elif action in ("preview", "preview-profile"):
             request = json.loads(raw)
             profile = action == "preview-profile"
@@ -399,14 +501,23 @@ def main(action, raw=None):
                 raise ValueError("Finish confirming the display settings before starting a mirror")
             request = json.loads(raw)
             targets = request.get("targets", [request.get("target")])
-            detected = outputs()
-            if session.mirror.plan(detected):
+            detected = session.detect()
+            if session.duplication(detected):
                 raise ValueError("Stop the active duplication before selecting a new group")
-            session.mirror.apply({"source": request["source"], "targets": targets}, detected)
+            group = {"source": request["source"], "targets": targets}
+            if session.hypr:
+                session.preview({request["source"]: {"enabled": True}}, duplication=group, mirror_action=True)
+            else:
+                session.mirror.apply(group, detected)
         elif action == "mirror-stop":
             if pending:
                 raise ValueError("Finish confirming the display settings before stopping duplication")
-            session.mirror.stop(session.mirror.state())
+            if session.hypr:
+                group = session.duplication(session.detect())
+                if group:
+                    session.preview({group["source"]: {"enabled": True}}, mirror_action=True)
+            else:
+                session.mirror.stop(session.mirror.state())
         elif action in ("keep", "restore"):
             request = json.loads(raw)
             if not pending or pending["id"] != request["id"]:
@@ -423,7 +534,24 @@ def main(action, raw=None):
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(main(*sys.argv[1:]), ensure_ascii=False))
+        if sys.argv[1] == "events":
+            instance = instance_path()
+            if instance:
+                for event in Hyprland(instance).event_lines():
+                    print(event, flush=True)
+            elif os.environ.get("NIRI_SOCKET"):
+                os.execvp("niri", ["niri", "msg", "--json", "event-stream"])
+        elif sys.argv[1] == "hypr-template":
+            session = Session()
+            if not session.hypr:
+                raise ValueError("Run this command inside the target Hyprland session")
+            session.hypr.verify_version()
+            detected = session.detect()
+            states = snapshot(detected)
+            names = sys.argv[2:] or list(states)
+            print(render({name: states[name] for name in names})[0], end="")
+        else:
+            print(json.dumps(main(*sys.argv[1:]), ensure_ascii=False))
     except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as exc:
         print(str(exc), file=sys.stderr)
         sys.exit(1)
