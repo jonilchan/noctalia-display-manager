@@ -853,7 +853,15 @@ render = function()
     if (recoveryNeeded or not localError) and view.detail and view.detail ~= "" then
       table.insert(messages, muted(view.detail))
     end
-    if recoveryNeeded then table.insert(messages, muted(tr("restore_failed_hint"))) end
+    if recoveryNeeded then
+      if view.retryRestore and not pending then
+        local recovery = view.retryRestore.id
+        table.insert(messages, button(tr("retry_restore"), function()
+          send("retry-restore", { payload = { id = recovery } })
+        end, not busy, true))
+      end
+      table.insert(messages, muted(tr("restore_failed_hint")))
+    end
     table.insert(children, 1, card(messages))
   end
   if view.profileMismatch and view.profileMismatch ~= "" then

@@ -1,6 +1,7 @@
 {
   "kde_read_only_detail": "KDE applies and stores display changes together. Use its native settings to edit safely.",
   "open_kde_display_settings": "Open KDE Display Settings",
+  "kde_launch_failed_hint": "Open Display & Monitor from KDE System Settings, and check that KScreen is installed.",
   "kde_launch_failed": "Could not open KDE Display Settings",
   "kde_replication_source": "Duplicate of",
   "kde_vrr_policy_label": "VRR policy",
@@ -53,6 +54,7 @@
   "append_to": "Add output blocks to",
   "restore": "Restore",
   "keep": "Keep and save",
+  "retry_restore": "Retry rollback",
   "restore_failed_hint": "Refresh the display list and verify the layout in your compositor before trying again.",
   "status": {
     "restore_blocked": "Kanshi took over; the previous layout was not restored",
