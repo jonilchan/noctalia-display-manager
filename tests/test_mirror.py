@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from mirror import Mirror
+from backend.mirror import Mirror
 
 
 ENABLED = {"logical": {"x": 0, "y": 0}}
@@ -21,7 +21,7 @@ class MirrorTest(unittest.TestCase):
         self.window_id = 40
         self.mirror = Mirror(Path(temp.name), self.run_command)
         for patcher in (
-            patch("mirror.find_mirror", return_value="/test/wl-mirror"),
+            patch("backend.mirror.find_mirror", return_value="/test/wl-mirror"),
             patch.dict("os.environ", {"WAYLAND_DISPLAY": "wayland-test", "XDG_RUNTIME_DIR": temp.name}),
         ):
             patcher.start()
@@ -76,7 +76,7 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(self.active, {})
 
     def test_failed_placement_stops_all_transient_processes(self):
-        with patch("mirror.time.monotonic", side_effect=[0, 4]):
+        with patch("backend.mirror.time.monotonic", side_effect=[0, 4]):
             with self.assertRaisesRegex(ValueError, "did not open on"):
                 self.mirror.apply(GROUP, OUTPUTS)
         self.assertEqual(self.active, {})
@@ -95,7 +95,7 @@ class MirrorTest(unittest.TestCase):
             self.mirror.apply({"source": "eDP-1", "targets": ["eDP-1"]}, OUTPUTS)
         with self.assertRaisesRegex(ValueError, "must be enabled"):
             self.mirror.apply(GROUP, {"eDP-1": ENABLED})
-        with patch("mirror.find_mirror", return_value=None):
+        with patch("backend.mirror.find_mirror", return_value=None):
             with self.assertRaisesRegex(ValueError, "not installed"):
                 self.mirror.apply(GROUP, OUTPUTS)
         self.assertEqual(self.calls, [])
@@ -103,7 +103,7 @@ class MirrorTest(unittest.TestCase):
 
 class ProfileDuplicationTest(unittest.TestCase):
     def test_profile_with_only_duplication_changes_does_not_write_kdl(self):
-        from display_manager import Session
+        from backend.display_manager import Session
         from test_display_manager import detected
 
         hardware = {name: detected(name, index * 1920)
@@ -111,10 +111,10 @@ class ProfileDuplicationTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory, "NIRI_SOCKET": "/test", "WAYLAND_DISPLAY": "test"}),
-            patch("display_manager.outputs", return_value=hardware),
-            patch("display_manager.Config") as config,
-            patch("display_manager.command"),
-            patch("display_manager.Mirror") as mirror_class,
+            patch("backend.display_manager.outputs", return_value=hardware),
+            patch("backend.display_manager.Config") as config,
+            patch("backend.display_manager.command") as command,
+            patch("backend.display_manager.Mirror") as mirror_class,
             patch.object(Session, "stop_timer"),
         ):
             session = Session()
@@ -123,6 +123,11 @@ class ProfileDuplicationTest(unittest.TestCase):
             mirror.check.return_value = GROUP
             self.assertTrue(session.preview({"eDP-1": {"enabled": True}}, profile=True, duplication=GROUP))
             pending = session.pending()
+            self.assertEqual(command.call_args.args[0], "systemd-run")
+            entry, operation, transaction = command.call_args.args[-3:]
+            self.assertEqual(Path(entry), session.path / "rollback" / "display_manager.py")
+            self.assertTrue(Path(entry).is_file())
+            self.assertEqual((operation, transaction), ("timeout", pending["id"]))
             self.assertFalse(pending["changed"])
             mirror.apply.assert_not_called()
             session.keep(pending, False)
@@ -131,7 +136,7 @@ class ProfileDuplicationTest(unittest.TestCase):
             config.assert_not_called()
 
     def test_canceled_profile_restores_previous_duplication_group(self):
-        from display_manager import Session
+        from backend.display_manager import Session
         from test_display_manager import detected
 
         hardware = {name: detected(name, index * 1920)
@@ -139,9 +144,9 @@ class ProfileDuplicationTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory, "NIRI_SOCKET": "/test", "WAYLAND_DISPLAY": "test"}),
-            patch("display_manager.outputs", return_value=hardware),
-            patch("display_manager.command"),
-            patch("display_manager.Mirror") as mirror_class,
+            patch("backend.display_manager.outputs", return_value=hardware),
+            patch("backend.display_manager.command"),
+            patch("backend.display_manager.Mirror") as mirror_class,
         ):
             session = Session()
             mirror = mirror_class.return_value

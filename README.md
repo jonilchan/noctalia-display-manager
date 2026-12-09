@@ -98,7 +98,7 @@ See [the verification notes](docs/verification.md) for the test matrix and hardw
 ## Development
 
 - `plugin.toml` is the plugin manifest; it points to the Luau entry scripts in `ui/`.
-- The Python helpers remain at the plugin root, including the documented `display_manager.py` command and the files copied by the rollback timer.
+- `display_manager.py` is the CLI entry point; its implementation, compositor helpers and arrangement canvas live in `backend/`. The rollback timer keeps a self-contained runtime copy of the entry point and the modules it needs.
 - `translations/` holds localized text, `tests/` holds Python tests, and `docs/` holds verification notes and screenshots.
 - Keep `thumbnail.webp` at the root for the plugin store.
 

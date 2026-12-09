@@ -8,7 +8,7 @@ import subprocess
 import time
 import uuid
 
-from config_editor import atomic, read
+from .config_editor import atomic, read
 
 
 def find_mirror():

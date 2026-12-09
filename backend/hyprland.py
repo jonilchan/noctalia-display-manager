@@ -9,8 +9,8 @@ import socket
 import stat
 import time
 
-from config_editor import atomic, read
-from mirror import validate_plan
+from .config_editor import atomic, read
+from .mirror import validate_plan
 
 VERSION = "0.57.2"
 TRANSFORMS = ("Normal", "_90", "_180", "_270", "Flipped", "Flipped90", "Flipped180", "Flipped270")
