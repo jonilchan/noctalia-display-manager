@@ -11,6 +11,7 @@ Manage Niri displays from a Noctalia panel. Choose an advertised mode, change sc
 Plugin ID: `jonilchan/noctalia-display-manager`.
 
 - `panel`: display settings, topology and preview confirmation.
+- `widget`: status-bar monitor icon that toggles the panel.
 - `open`: control-center shortcut that toggles the panel.
 - `confirm`: confirmation on active outputs when previewing a profile or changing which displays are enabled.
 - `identify`: temporary display number on each enabled output.
@@ -34,7 +35,11 @@ noctalia msg plugins enable jonilchan/noctalia-display-manager
 noctalia msg panel-toggle jonilchan/noctalia-display-manager:panel
 ```
 
-You can also place the checkout at `$XDG_DATA_HOME/noctalia/plugins/noctalia-display-manager` (typically under `~/.local/share`) and enable it under **Settings → Plugins**. To add the tile, open the control-center shortcut settings and choose **Display Manager**.
+You can also place the checkout at `$XDG_DATA_HOME/noctalia/plugins/noctalia-display-manager` (typically under `~/.local/share`) and enable it under **Settings → Plugins**. To place the status-bar icon, open the **Add Widget** picker under **Settings → Bar → Widgets**, then select **Noctalia Display Manager**. Click its monitor icon to open or close the panel.
+
+For a declarative bar configuration, add `"jonilchan/noctalia-display-manager:widget"` to the desired `start`, `center`, or `end` list.
+
+You can also choose **Display Manager** in the control-center shortcut settings.
 
 ## Usage
 
