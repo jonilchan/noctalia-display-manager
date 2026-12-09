@@ -1,5 +1,7 @@
 # Verification
 
+See [the adapter capability matrix](#adapter-capability-matrix) before running the N5100 checks.
+
 ## Tested environment
 
 - Niri 26.04 on Linux Wayland, with a nested Winit output and a separate KDL tree.
@@ -134,3 +136,22 @@ Use a stock build with its output-management protocol and `wlr-randr` 0.5+. If t
 - Confirm a layout and restart dwl. Noctalia retains its own preset, but dwl still starts from its existing compiled configuration; no source file or binary changes.
 
 Fixture tests do not replace stock or patched dwl live testing.
+
+
+## KDE Plasma Wayland on the N5100 (pending live acceptance)
+
+Use Plasma 6 Wayland with `kscreen-doctor`, and install the KScreen settings module to test the shortcut. Compare the panel with `kscreen-doctor --json` while changing scale, rotation, or mode from KDE System Settings. Verify unplug/connect, existing duplication, and the configured VRR policy. A disabled display should be retained, a disconnected one excluded, and X11 should not activate this adapter. The shortcut must open native Display Settings; the plugin must not send output set commands or touch `kwinoutputconfig.json`.
+
+## Adapter capability matrix
+
+These are implemented capabilities, not live test results for the latest build.
+
+| Session | Preview / keep | Plugin-side duplication | VRR |
+| --- | --- | --- | --- |
+| Niri | Preview and KDL persistence | Window copy with wl-mirror | Toggle |
+| Hyprland | Preview and opt-in managed Lua | Native | Toggle |
+| Umbriel | Opt-in; session-only or managed TOML | Window copy with wl-mirror | Native policy selector |
+| Sway / Scroll | Session-only; separate saved profiles | Not implemented | Toggle when supported |
+| Labwc | Read-only by default; opt-in session preview | Not implemented | Not edited |
+| Mango / dwl | Read-only by default; opt-in preview for awake outputs | Not implemented | Not edited |
+| KDE Plasma Wayland | Read-only; open native Display Settings to edit | Inspect existing KDE duplication | Inspect configured policy |

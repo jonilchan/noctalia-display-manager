@@ -21,3 +21,5 @@ Labwc is the first `wlr-randr` adapter. `backend/wlr_randr.py` is the reusable o
 Mango reuses the wlr-randr session backend, but binds its rollback identity to both the Wayland socket and its compositor IPC signature. Its [output-manager implementation](https://github.com/mangowm/mango/blob/main/src/manage/monitor.c) handles sleep bookkeeping even for a test request, so this adapter refuses batches with any inactive output and leaves enable/disable to Mango. No setting is written to the compositor config.
 
 dwl uses [the stock output-management protocol](https://codeberg.org/dwl/dwl/src/branch/main/dwl.c) through the awake-only wlroots transaction backend. Select it only in an explicitly identified dwl session. No config source, binary or optional dwl IPC is changed.
+
+KDE Plasma Wayland uses the inventory from [KScreen](https://github.com/KDE/libkscreen/blob/master/src/doctor/doctor.cpp) and a native settings handoff. [KWin stores an accepted configuration during apply](https://github.com/KDE/kwin/blob/master/src/workspace.cpp), so this adapter never uses KScreen for plugin-side mutations or claims to offer a temporary no-write preview.

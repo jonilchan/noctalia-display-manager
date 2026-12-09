@@ -755,7 +755,13 @@ local function previewActions(pending)
 end
 
 local function readOnlyOutputs(names)
-  local children = { card({ label(tr("read_only_title")), muted(tr("read_only_detail")) }) }
+  local capabilities = view.capabilities or {}
+  local intro = { label(tr("read_only_title")),
+    muted(tr(capabilities.nativeSettings == "kde" and "kde_read_only_detail" or "read_only_detail")) }
+  if capabilities.nativeSettings == "kde" and capabilities.nativeSettingsAvailable then
+    table.insert(intro, button(tr("open_kde_display_settings"), function() send("nativeDisplaySettings") end))
+  end
+  local children = { card(intro) }
   if #names == 0 then table.insert(children, card({ label(tr("no_outputs")) })) end
   for _, name in ipairs(names) do
     local output = view.detected[name]
@@ -767,6 +773,12 @@ local function readOnlyOutputs(names)
     if output.logical then
       local geometry = output.logical
       table.insert(lines, muted(string.format("%s×  ·  X %d  Y %d", geometry.scale, geometry.x, geometry.y)))
+    end
+    if output.kde_replication_source then
+      table.insert(lines, field(tr("kde_replication_source"), label(output.kde_replication_source)))
+    end
+    if output.kde_vrr_policy then
+      table.insert(lines, field(tr("kde_vrr_policy_label"), label(tr("kde_vrr_policy." .. output.kde_vrr_policy))))
     end
     if output.current_mode ~= nil then
       table.insert(lines, field(tr("current_mode"), label(modeString(output.modes[output.current_mode + 1]) .. " Hz")))

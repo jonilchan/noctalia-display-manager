@@ -80,7 +80,7 @@ class LabwcTest(unittest.TestCase):
         reader = LabwcReader(Path("/test/wayland"), "42")
         stream = io.StringIO()
         with (patch.object(reader, "outputs", side_effect=[first, first, second, ValueError("done")]),
-              patch("backend.wlr_session.time.sleep"), redirect_stdout(stream), self.assertRaisesRegex(ValueError, "done")):
+              patch("backend.polling.time.sleep"), redirect_stdout(stream), self.assertRaisesRegex(ValueError, "done")):
             reader.events()
         self.assertEqual(stream.getvalue().splitlines(), ["outputs", "outputs"])
 

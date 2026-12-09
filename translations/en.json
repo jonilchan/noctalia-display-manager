@@ -1,4 +1,10 @@
 {
+  "kde_read_only_detail": "KDE applies and stores display changes together. Use its native settings to edit safely.",
+  "open_kde_display_settings": "Open KDE Display Settings",
+  "kde_launch_failed": "Could not open KDE Display Settings",
+  "kde_replication_source": "Duplicate of",
+  "kde_vrr_policy_label": "VRR policy",
+  "kde_vrr_policy": {"never": "Never", "always": "Always", "automatic": "Automatic"},
   "no_saved_profiles": "No saved display profiles yet.",
   "vrr_policy": {"disabled": "Off", "always": "Always", "fullscreen": "Fullscreen on active workspace", "fullscreen_any": "Fullscreen on any workspace"},
   "vrr_active": "Adaptive sync is active now.",

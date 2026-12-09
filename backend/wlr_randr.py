@@ -1,7 +1,7 @@
 """Reusable wlr-randr 0.5 output inventory and batch argument mapping."""
 import math
 
-from .state import TRANSFORMS, geometry, mode_value
+from .state import TRANSFORMS, geometry_size
 
 
 TRANSFORM_KEYS = {value: key for key, value in TRANSFORMS.items()}
@@ -65,10 +65,3 @@ def normalize(inventory):
                          "current_mode": current, "vrr_supported": False,
                          "vrr_enabled": raw.get("adaptive_sync")}
     return outputs
-
-
-def geometry_size(mode, scale, transform):
-    key = mode_value(mode)
-    state = {"mode": key, "scale": scale, "transform": transform}
-    geometry(state, {key: (mode["width"], mode["height"])})
-    return {field: state[field] for field in ("width", "height")}
