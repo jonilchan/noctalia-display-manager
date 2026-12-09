@@ -32,6 +32,11 @@ class LayoutTest(unittest.TestCase):
         _, after = target_states(outputs, {"DP-1": {"x": 1536}, "eDP-1": {"scale": 1.25}})
         self.assertEqual(after["DP-1"]["x"], 1536)
 
+    def test_scale_requires_a_positive_numeric_factor_in_range(self):
+        for invalid in ("125%", "1.25", True, 0, -1, 125, float("inf"), float("nan")):
+            with self.subTest(scale=invalid), self.assertRaisesRegex(ValueError, "Invalid scale"):
+                target_states({"eDP-1": detected("eDP-1")}, {"eDP-1": {"scale": invalid}})
+
     def test_position_swap_uses_parking(self):
         before = snapshot({"DP-1": detected("DP-1"), "DP-2": detected("DP-2", 1920)})
         after = {"DP-1": {**before["DP-1"], "x": 1920}, "DP-2": {**before["DP-2"], "x": 0}}

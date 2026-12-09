@@ -4,6 +4,7 @@ local profileName, chosenInternal = "", nil
 local tab = "arrangement"
 local mirrorSource
 local mirrorTargets = {}
+local customScale = {}
 local revision, sequence = 0, 0
 local opened, approved = false, false
 local localError = nil
@@ -13,6 +14,7 @@ local canvasMap, dragging
 local width, height = 496, 192
 local tr = noctalia.tr
 local transforms = { "normal", "90", "180", "270" }
+local scalePresets = { 1, 1.25, 1.5, 1.75, 2 }
 
 local function send(action, request)
   sequence += 1
@@ -96,6 +98,13 @@ local function edit(name, key, value)
   localError = nil
 end
 
+local function scaleValue(value)
+  if type(value) == "string" and not value:match("^%s*%d*%.?%d+%s*$") then return nil end
+  local number = tonumber(value)
+  if number and number >= 0.001 and number <= 10 then return number end
+  return nil
+end
+
 local function positionX(old)
   if old.x ~= nil then return old.x end
   local right = nil
@@ -120,8 +129,8 @@ local function geometry(name)
     end
   end
   if not w then return nil end
-  local scale = tonumber(editState.scale or old.scale or 1)
-  if not scale or scale < 0.001 or scale > 10 then return nil end
+  local scale = scaleValue(editState.scale or old.scale or 1)
+  if not scale then return nil end
   local transform = editState.transform or old.transform
   if transform == "90" or transform == "270" or transform == "flipped-90" or transform == "flipped-270" then w, h = h, w end
   return { x = tonumber(editState.x or positionX(old)), y = tonumber(editState.y or old.y or 0),
@@ -147,7 +156,12 @@ local function preview()
   for name, fields in pairs(draft) do
     if view.detected[name] then
       edits[name] = table.clone(fields)
-      for _, key in ipairs({ "scale", "x", "y" }) do
+      if fields.scale ~= nil then
+        local scale = scaleValue(fields.scale)
+        if not scale then localError = "invalid_scale"; render(); return end
+        edits[name].scale = scale
+      end
+      for _, key in ipairs({ "x", "y" }) do
         if fields[key] ~= nil then
           local number = tonumber(fields[key])
           if not number then localError = "invalid_input"; render(); return end
@@ -535,6 +549,25 @@ local function arrangementPage(name, names)
   return children
 end
 
+local function scaleControls(name, value)
+  local options = {}
+  for _, preset in ipairs(scalePresets) do table.insert(options, string.format("%g%%", preset * 100)) end
+  table.insert(options, tr("scale_custom"))
+  local index = if not customScale[name] then table.find(scalePresets, scaleValue(value)) else nil
+  local children = { field(tr("scale"), select(options, (index or #options) - 1, function(i)
+    local preset = scalePresets[tonumber(i) + 1]
+    customScale[name] = not preset or nil
+    if preset then edit(name, "scale", preset) end
+    render()
+  end, 158)) }
+  if not index then
+    table.insert(children, field(tr("scale_factor"), input("scale-" .. name, value,
+      function(text) edit(name, "scale", text); render() end, 104)))
+    table.insert(children, muted(tr(scaleValue(value) and "scale_hint" or "status.invalid_scale")))
+  end
+  return children
+end
+
 local function settingsPage(name, names)
   local output, old = view.detected[name], view.current[name]
   local fields = draft[name] or {}
@@ -554,8 +587,7 @@ local function settingsPage(name, names)
   }
   if enabled then
     for _, control in ipairs(modeControls(name, output, old, fields)) do table.insert(settings, control) end
-    table.insert(settings, field(tr("scale"), input("scale", fields.scale or old.scale or 1,
-      function(value) edit(name, "scale", value); render() end, 104)))
+    for _, control in ipairs(scaleControls(name, fields.scale or old.scale or 1)) do table.insert(settings, control) end
     local angle = table.find(transforms, fields.transform or old.transform or "normal")
     if angle then
       table.insert(settings, field(tr("rotation"), select({ "0°", "90°", "180°", "270°" }, angle - 1,
@@ -826,6 +858,7 @@ function onClose()
   panel.setWantsSecondTicks(false)
   closeCanvas()
   draft = {}
+  customScale = {}
   revision += 1
 end
 

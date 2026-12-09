@@ -103,8 +103,10 @@ def target_states(detected, edits):
         right = max((item["x"] + item["width"] for item in before.values() if item["enabled"]), default=0)
         state = {"enabled": True, "mode": old.get("mode", mode_value(preferred)), "scale": 1,
                  "x": right, "y": 0, "transform": "normal", **old, **edit}
-        if state["mode"] not in lookup or not 0 < state["scale"] <= 10:
-            raise ValueError(f"Invalid mode or scale for {name}")
+        if state["mode"] not in lookup:
+            raise ValueError(f"Invalid mode for {name}")
+        if type(state["scale"]) not in (int, float) or not 0 < state["scale"] <= 10:
+            raise ValueError(f"Invalid scale for {name}")
         if any(type(state[key]) is not int for key in ("x", "y")):
             raise ValueError(f"Coordinates must be integers: {name}")
         if state["transform"] not in TRANSFORMS.values():
