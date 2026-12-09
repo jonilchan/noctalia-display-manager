@@ -1,6 +1,8 @@
 local helper = noctalia.pluginDir() .. "/display_manager.py"
 local dataDir = noctalia.pluginDataDir()
-local profilePath
+local profileFile, profileRead, profileWrite
+local profileEpoch = 0
+local profileRevisions = {}
 local view = {}
 local busy, refreshNeeded = nil, false
 local queuedAction, reviewId = nil, nil
@@ -21,9 +23,9 @@ end
 
 local function replaceView(fresh, keptProfile)
   if fresh.profileFile ~= view.profileFile then
-    profilePath = dataDir and fresh.profileFile and (dataDir .. "/" .. fresh.profileFile) or nil
-    local raw = profilePath and noctalia.readFile(profilePath)
-    profiles = raw and noctalia.json.decode(raw) or {}
+    profileFile = fresh.profileFile
+    profileEpoch += 1
+    profiles, profileRevisions = {}, {}
     savedProfile, profileTopology, profileName, mismatch = nil, nil, nil, ""
   end
   local previous = view.pending
@@ -76,6 +78,42 @@ local function publish()
       noctalia.notifyError(message, view.detail)
     end
   end
+end
+
+local function profileCall(request, complete)
+  request.dataDir, request.profileFile = dataDir, profileFile
+  if not noctalia.runAsync({ "python3", helper, "profiles", noctalia.json.encode(request) }, function(result)
+    local payload = result.exitCode == 0 and noctalia.json.decode(result.stdout or "")
+    complete(type(payload) == "table" and payload or nil, result.stderr)
+  end, 5000) then
+    complete(nil, "")
+  end
+end
+
+local function setProfiles(payload)
+  if type(payload.profiles) ~= "table" or type(payload.revisions) ~= "table" then return false end
+  profiles, profileRevisions = payload.profiles, payload.revisions
+  view.profiles = profiles
+  return true
+end
+
+local function readProfiles()
+  if not dataDir or not profileFile or view.pending or profileRead or profileWrite then return end
+  local file, epoch = profileFile, profileEpoch
+  profileRead = true
+  profileCall({ action = "read" }, function(payload, detail)
+    profileRead = nil
+    if file ~= profileFile or epoch ~= profileEpoch then
+      readProfiles()
+      return
+    end
+    if payload and setProfiles(payload) then
+      publish()
+    elseif view.status == "ready" or view.status == "profile_error" then
+      view.status, view.detail = "profile_error", detail or ""
+      publish()
+    end
+  end)
 end
 
 local run
@@ -166,6 +204,7 @@ run = function(action, payload)
     if action == "keep" and view.status == "saved" then
       noctalia.notify(noctalia.tr(view.keptForSession == true and "session_kept" or "status.saved"))
     end
+    if action == "view" and type(fresh) == "table" then readProfiles() end
     drain()
   end, 25000)
   if not started then
@@ -283,19 +322,10 @@ end
 
 local function writeProfiles(request)
   if (view.capabilities or {}).edit == false then return end
-  if not profilePath or busy or view.pending then return end
-  local updated = table.clone(profiles)
-  local name = request.name
-  local old = request.old
-  if request.action == "deleteProfile" then
-    updated[old] = nil
-  elseif type(name) ~= "string" or name:match("^%s*$") or #name > 100
-       or name == "internal" or name == "external" or name == "extend" or (updated[name] and old ~= name) then
-    view.status = "invalid_profile"; publish(); return
-  elseif request.action == "renameProfile" then
-    updated[name] = updated[old]
-    if name ~= old then updated[old] = nil end
-  else
+  if not dataDir or not profileFile or busy or view.pending or profileWrite then return end
+  local name, old = request.name, request.old
+  local payload = { action = request.action, name = name, old = old, expected = profileRevisions[old] }
+  if request.action == "saveProfile" then
     local entries = {}
     for connector, output in pairs(view.detected or {}) do
       local state = table.clone(view.current[connector])
@@ -307,23 +337,35 @@ local function writeProfiles(request)
     end
     local mirror = view.mirror
     local duplication = mirror and mirror.status == "running" and { source = mirror.source, targets = mirror.targets } or false
-    updated[name] = { displays = entries, duplication = duplication }
+    payload.profile = { displays = entries, duplication = duplication }
   end
-  noctalia.mkdirAll(dataDir)
-  if noctalia.writeFile(profilePath, noctalia.json.encode(updated)) then
-    profiles, view.profiles = updated, updated
+  profileEpoch += 1
+  local file, epoch = profileFile, profileEpoch
+  profileWrite = true
+  profileCall(payload, function(updated, detail)
+    profileWrite = nil
+    if file ~= profileFile or epoch ~= profileEpoch then
+      readProfiles()
+      return
+    end
+    if not updated or not setProfiles(updated) or updated.status ~= "ready" then
+      view.status = updated and updated.status or "profile_error"
+      view.detail = updated and updated.detail or detail or ""
+      publish()
+      return
+    end
     if request.action == "renameProfile" and savedProfile == old then savedProfile = name end
     if request.action == "deleteProfile" and savedProfile == old then
       savedProfile, profileTopology = nil, nil
       mismatch, view.profileMismatch = "", ""
     end
+    if view.status == "invalid_profile" or view.status == "profile_error" then
+      view.status, view.detail = "ready", ""
+    end
     view.activeProfile = savedProfile
     publish()
-  else
-    view.status = "profile_error"; publish()
-  end
+  end)
 end
-
 noctalia.state.watch("displayCommand", function(request)
   if type(request) ~= "table" then return end
   if request.action == "identify" then

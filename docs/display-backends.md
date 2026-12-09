@@ -1,7 +1,7 @@
 # Display backend architecture
 
 1. **Noctalia UI** (`ui/`) renders displays and sends the existing JSON actions through `display_manager.py`. It reads the normalized output model, `capabilities.mirrorMode`, and `profileFile`; it does not select a compositor or construct its commands.
-2. **Shared display service** (`backend/display_manager.py`, `state.py`, `interface.py`) validates edits, serializes preview/keep/restore, reconciles the observed state, and owns the 15-second timeout. The timer runs a private copy of the backend with the original compositor's endpoints and environment. Reused socket paths do not authorize writes to a replacement process. The rollback compares the pre-preview, preview and live values, preserving changes made independently of that preview.
+2. **Shared display service** (`backend/display_manager.py`, `state.py`, `interface.py`) validates edits, serializes preview/keep/restore, reconciles the observed state, and owns the 15-second timeout. The timer runs a private copy of the backend with the original compositor's endpoints and environment. Reused socket paths do not authorize writes to a replacement process. Rollback compares the pre-preview, preview and live values, preserving changes made independently of that preview. Niri records its intermediate position commands before sending them so a partial move can be undone. Preview IPC shares an absolute deadline; rollback itself runs separately without the expired preview budget.
 3. **Compositor adapters** implement `DisplayBackend`. Niri (`niri.py`) uses IPC, KDL and a `wl-mirror` fallback; Hyprland (`hyprland_adapter.py`, `hyprland.py`) uses native duplication and a separate managed Lua file. The registry lives in `backends.py`.
 
 ## Adding an adapter

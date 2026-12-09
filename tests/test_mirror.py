@@ -133,7 +133,8 @@ class ProfileDuplicationTest(unittest.TestCase):
             self.assertFalse(pending["changed"])
             mirror.apply.assert_not_called()
             session.keep(pending, False)
-            mirror.apply.assert_called_once_with(GROUP, hardware)
+            normalized = {name: {**output, "vrrPolicyBackend": True} for name, output in hardware.items()}
+            mirror.apply.assert_called_once_with(GROUP, normalized)
             self.assertIsNone(session.pending())
             config.assert_not_called()
 

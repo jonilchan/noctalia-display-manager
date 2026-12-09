@@ -14,7 +14,8 @@ import uuid
 from .backends import select_backend
 from .config_editor import atomic, read
 from .interface import DisplayBackend, OutputManagerActive, OutputReader
-from .process import command
+from .process import check_deadline, command, preview_deadline
+from .profiles import profile_request
 from .rollback_session import capture_endpoints, endpoint_paths, verify_endpoints
 from .state import eligible, identity, matches, rollback_layout, save_values, snapshot, target_states, validate_layout
 
@@ -181,8 +182,15 @@ class Session:
         for filename, change in reversed(list(pending.get("writes", {}).items())):
             path = Path(filename)
             try:
-                if not path.is_symlink() and read(path) == change["new"]:
-                    atomic(path, read(Path(change["backup"])), change["permissions"])
+                if path.is_symlink():
+                    failures.append(f"Preserved newer configuration: {path} is now a symbolic link")
+                    continue
+                live = read(path)
+                original = read(Path(change["backup"]))
+                if live == change["new"] and live != original:
+                    atomic(path, original, change["permissions"])
+                elif live != original:
+                    failures.append(f"Preserved newer configuration: {path} changed after the plugin's write")
             except OSError as exc:
                 failures.append(f"{path}: {exc}")
         try:
@@ -192,7 +200,8 @@ class Session:
             before = pending["before"]
             matching = {name for name in before
                         if name in detected and identity(detected[name]) == pending["identities"][name]}
-            wanted, conflicts = rollback_layout(before, pending.get("desired", before), current, detected, matching)
+            wanted, conflicts = rollback_layout(before, pending.get("desired", before), current, detected,
+                                                matching, pending.get("steps"))
             failures.extend(conflicts)
             if wanted:
                 # The adapter may need the complete layout to resolve related outputs
@@ -298,12 +307,13 @@ class Session:
         approvals, files = self.backend.stage_config(changes, persisted, detected)
         transaction = uuid.uuid4().hex
         unit = "noctalia-display-rollback-" + transaction
-        pending = {"id": transaction, "unit": unit, "deadline": time.monotonic() + 15,
+        pending = {"id": transaction, "unit": unit,
                    "approvals": approvals, "persisted": persisted, "before": before, "desired": desired, "changed": list(changed),
                    "identities": {name: identity(output) for name, output in detected.items()},
                    "files": files, "profile": profile, "mirrorBefore": mirror_before, "mirrorAfter": mirror_after}
         pending["rollback"] = pinned
         rollback_entry = self.stage_rollback()
+        pending["deadline"] = time.monotonic() + 15
         self.record(pending)
         armed = False
         try:
@@ -311,12 +321,24 @@ class Session:
                     "--timer-property=AccuracySec=100ms",
                     sys.executable, "-E", "-s", str(rollback_entry), "timeout", transaction)
             armed = True
-            self.check_rollback_session(pending)
-            self.backend.apply(desired, before, changed)
-            observed = snapshot(self.detect())
-            if not matches(desired, observed):
-                raise ValueError("The compositor did not apply the requested mode, scale or layout")
-            atomic(self.status, json.dumps({"status": "preview", "detail": ""}))
+            with preview_deadline(pending["deadline"]):
+                self.check_rollback_session(pending)
+                check_deadline()
+                apply_preview = getattr(self.backend, "apply_preview", None)
+                if apply_preview is None:
+                    self.backend.apply(desired, before, changed)
+                else:
+                    def record_step(name, fields):
+                        check_deadline()
+                        pending.setdefault("steps", {}).setdefault(name, []).append(fields)
+                        self.record(pending)
+
+                    apply_preview(desired, before, changed, record_step)
+                observed = snapshot(self.detect())
+                check_deadline()
+                if not matches(desired, observed):
+                    raise ValueError("The compositor did not apply the requested mode, scale or layout")
+                atomic(self.status, json.dumps({"status": "preview", "detail": ""}))
             return True
         except Exception:
             if armed:
@@ -360,6 +382,8 @@ class Session:
 
 def main(action, raw=None):
     backend = select_backend()
+    if action == "profiles":
+        return profile_request(backend, json.loads(raw))
     if not backend.can_edit:
         if action != "view":
             raise ValueError("This display backend is read-only")

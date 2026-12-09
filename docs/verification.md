@@ -16,6 +16,12 @@ See [the adapter capability matrix](#adapter-capability-matrix) before running t
   the path, it must not write that file. For a verified save, check both the new reload and the result after restart.
 - On Labwc, Mango, or dwl, start Kanshi after applying a preview. If it prevents the plugin from restoring the
   previous layout, the panel must report that Kanshi is managing the outputs, not that restoration succeeded.
+- Fail or interrupt Niri after it parks both displays during a position swap. Verify both displays return
+  to usable positions and a newer independent edit survives.
+- With Niri's on-demand VRR enabled, preview then cancel a scale change. Confirm the policy still works,
+  and that the plugin only displays instantaneous VRR activity.
+- Save different profiles in two Noctalia sessions sharing the same profile data. Each profile should
+  survive; attempts to rename or delete a concurrently edited profile should report a conflict.
 - Edit a layout without applying it. Replace a display on the same connector, or change the layout from
   outside the plugin. The old draft must be discarded or refused. A refresh with no layout change must retain it.
 
@@ -168,7 +174,7 @@ These are implemented capabilities, not live test results for the latest build.
 
 | Session | Preview / keep | Plugin-side duplication | VRR |
 | --- | --- | --- | --- |
-| Niri | Preview; KDL persistence when verified | Window copy with wl-mirror | Toggle |
+| Niri | Preview; KDL persistence when verified | Window copy with wl-mirror | View current activity |
 | Hyprland | Preview and opt-in managed Lua | Native | Not edited |
 | Umbriel | Opt-in; session-only or managed TOML | Window copy with wl-mirror | Native policy selector |
 | Sway / Scroll | Session-only; separate saved profiles | Not implemented | Toggle when supported |

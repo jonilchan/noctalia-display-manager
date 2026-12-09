@@ -21,11 +21,18 @@ def output_command(name, *args):
     command("niri", "msg", "output", name, *map(str, args))
 
 
-def apply_states(wanted, current, touched, *, best_effort=False):
+def apply_states(wanted, current, touched, *, best_effort=False, record_step=None):
     failures = []
 
     def apply(name, *args):
         try:
+            if record_step:
+                # Record before IPC. A killed helper or lost reply can still have
+                # applied the command; undo it only if readback matches the recorded value.
+                fields = {"x": args[-2], "y": args[-1]} if args[0] == "position" else (
+                    {args[0]: args[1]} if args[0] in ("mode", "scale", "transform") else {})
+                if fields:
+                    record_step(name, fields)
             output_command(name, *args)
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             if not best_effort:
@@ -62,10 +69,9 @@ def apply_states(wanted, current, touched, *, best_effort=False):
             park += max(current[name].get("width", 0), wanted[name]["width"]) + 1024
     for name in active:
         target, old = wanted[name], current[name]
-        for key in ("mode", "scale", "transform", "vrr"):
+        for key in ("mode", "scale", "transform"):
             if key in target and target[key] != old.get(key):
-                value = ("on" if target[key] else "off") if key == "vrr" else target[key]
-                apply(name, key, value)
+                apply(name, key, target[key])
         if name in with_geometry:
             apply(name, "position", "set", "--", target["x"], target["y"])
     return failures
@@ -78,6 +84,7 @@ def fingerprints(config):
 class NiriBackend:
     id = "niri"
     can_edit = True
+    can_edit_vrr = False
     profile_file = "profiles.json"
     mirror_mode: MirrorMode = "window"
     timer_env = ("NIRI_SOCKET", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")
@@ -105,9 +112,14 @@ class NiriBackend:
         os.execvp("niri", ["niri", "msg", "--json", "event-stream"])
 
     def outputs(self):
-        return outputs()
+        # Niri IPC reports instantaneous VRR activity, not the configured policy.
+        # Keep this out of snapshots and stored layouts so ordinary previews don't
+        # confuse an idle on-demand display with a configured Off policy.
+        return {name: {**output, "vrrPolicyBackend": True} for name, output in outputs().items()}
 
     def prepare_layout(self, desired, group, before, edits):
+        if any("vrr" in edit or "vrrPolicy" in edit for edit in edits.values()):
+            raise ValueError("Niri VRR can only be observed: its original policy cannot be verified for rollback")
         validate_layout(desired)
 
     def changed(self, before, desired):
@@ -115,6 +127,9 @@ class NiriBackend:
 
     def apply(self, wanted, current, touched, *, best_effort=False):
         return apply_states(wanted, current, touched, best_effort=best_effort)
+
+    def apply_preview(self, wanted, current, touched, record_step):
+        return apply_states(wanted, current, touched, record_step=record_step)
 
     def stage_config(self, changes, persisted, detected):
         if not changes:
