@@ -11,7 +11,7 @@ from unittest.mock import MagicMock, patch
 
 from backend.backends import select_backend
 from backend.display_manager import Session, main, pinned_timeout
-from backend.rollback_session import endpoint_paths
+from backend.rollback_session import endpoint_paths, session_pinned
 from backend.scroll import ScrollBackend, scroll_socket
 from backend.sway import SwayBackend, sway_socket
 from test_sway import output
@@ -104,7 +104,7 @@ class ScrollAdapterTest(unittest.TestCase):
                   patch("backend.display_manager.capture_endpoints",
                         side_effect=lambda adapter: {name: [1, 2, 3, 4] for name in endpoint_paths(adapter)}),
                   patch("backend.display_manager.verify_endpoints"),
-                  patch("backend.rollback_session.verify_endpoints"),
+                  patch("backend.rollback_session.verify_endpoints") as adapter_check,
                   patch("backend.display_manager.command") as timer,
                   patch.object(Session, "stop_timer")):
                 self.assertNotEqual(Session().path, Session(SwayBackend(SCROLL_SOCKET)).path)
@@ -117,9 +117,52 @@ class ScrollAdapterTest(unittest.TestCase):
                 self.assertEqual(pinned["environment"]["SCROLLSOCK"], SCROLL_SOCKET)
                 self.assertEqual(timer_args[-2:], ("timeout", rendered["pending"]["id"]))
                 with patch.dict("os.environ", {"SCROLLSOCK": ""}):
+                    adapter_check.reset_mock()
                     pinned_timeout(session.path, rendered["pending"]["id"])
+                    self.assertGreater(adapter_check.call_count, 0)
+                    adapter_check.assert_called_with(pinned["endpoints"])
                     restored = main("view")
                 self.assertEqual(restored["status"], "restored")
                 self.assertEqual(restored["current"]["eDP-1"]["x"], 0)
                 self.assertFalse(restored["current"]["eDP-1"]["vrr"])
                 self.assertEqual(config.read_text(), "-- do not modify\n")
+
+
+    def test_staged_scroll_probe_timeout_preserves_recovery_without_writing(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", {
+            "SCROLLSOCK": SCROLL_SOCKET, "XDG_CURRENT_DESKTOP": "scroll",
+            "XDG_RUNTIME_DIR": directory,
+        }, clear=True):
+            state = output("eDP-1")
+            calls = []
+
+            def scrollmsg(*argv):
+                if argv[5] == "command":
+                    self.assertTrue(session_pinned())
+                    calls.append(argv[-1])
+                    args = argv[-1].split()
+                    state["rect"]["x"] = int(args[args.index("position") + 1])
+                    return '[{"success":true}]'
+                self.assertEqual(argv[5], "get_outputs")
+                return json.dumps([state])
+
+            with (patch("backend.sway.command", side_effect=scrollmsg),
+                  patch("backend.display_manager.capture_endpoints",
+                        return_value={SCROLL_SOCKET: [1, 2, 3, 4]}),
+                  patch("backend.display_manager.verify_endpoints") as verify,
+                  patch("backend.rollback_session.verify_endpoints"),
+                  patch("backend.display_manager.command"),
+                  patch.object(Session, "stop_timer")):
+                pending = main("preview", '{"eDP-1":{"x":30}}')["pending"]
+                session = Session()
+                self.assertEqual(state["rect"]["x"], 30)
+                verify.side_effect = TimeoutError("temporary peer probe timeout")
+                pinned_timeout(session.path, pending["id"])
+                self.assertEqual(len(calls), 1)
+                self.assertIsNone(session.pending())
+                self.assertEqual(session.recovery_record()["id"], pending["id"])
+                verify.side_effect = None
+                recovered = main("retry-restore", json.dumps({"id": pending["id"]}))
+                self.assertEqual(recovered["status"], "restored")
+                self.assertEqual(state["rect"]["x"], 0)
+                self.assertEqual(len(calls), 2)

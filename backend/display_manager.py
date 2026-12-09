@@ -65,6 +65,17 @@ def rollback_environment(environment):
         os.environ.update(old)
 
 
+def defer_recovery(path, pending):
+    # A failed probe does not authorize any writes. Preserve the exact original
+    # endpoint and journal for a bounded, independently reverified retry.
+    now = time.monotonic()
+    pending.setdefault("retryUntil", now + 120)
+    if now < pending["retryUntil"]:
+        atomic(path, json.dumps(pending))
+    else:
+        path.unlink(missing_ok=True)
+
+
 def pinned_timeout(directory, transaction):
     """Read from the exact directory of the staged copy, not ambient session discovery."""
     with runtime_lock(directory):
@@ -86,8 +97,13 @@ def pinned_timeout(directory, transaction):
                 session = Session(backend)
                 if session.path.resolve() != directory.resolve():
                     raise ValueError("The rollback runtime does not match the original session")
-                session.restore(pending)
+                with pinned_endpoints(pending):
+                    session.restore(pending)
         except (OSError, ValueError, KeyError, TypeError) as exc:
+            if isinstance(exc, OSError):
+                defer_recovery(directory / "recovery.json", pending)
+            else:
+                (directory / "recovery.json").unlink(missing_ok=True)
             atomic(directory / "status.json", json.dumps({"status": "restore_failed",
                    "detail": f"Could not restore the original compositor session: {exc}"}))
             marker.unlink(missing_ok=True)
@@ -135,14 +151,17 @@ class Session:
         pinned = pending.get("rollback")
         if pinned is not None:
             if self.backend.id != pinned["backend"]:
-                raise ValueError("The original compositor backend is no longer active")
+                raise SessionReplaced("The original compositor backend is no longer active")
             verify_endpoints(pinned["endpoints"])
 
     def restore_owned(self, pending, **options):
         try:
             self.check_rollback_session(pending)
         except (OSError, ValueError) as exc:
-            self.recovery.unlink(missing_ok=True)
+            if isinstance(exc, OSError) and pending.get("rollback"):
+                defer_recovery(self.recovery, pending)
+            else:
+                self.recovery.unlink(missing_ok=True)
             self.finish(pending, "restore_failed", f"Could not restore the original compositor session: {exc}")
             return
         with pinned_endpoints(pending):
@@ -200,6 +219,7 @@ class Session:
         journal = self.recovery if retry else self.marker
         repair = getattr(self.backend, "apply_recovery", None) if pending.get("rollback") else None
         retryable = retry  # A temporary read failure does not consume a valid retry.
+        file_io_failed = False
         for filename, change in reversed(list(pending.get("writes", {}).items())):
             path = Path(filename)
             try:
@@ -213,7 +233,13 @@ class Session:
                     atomic(path, original, change["permissions"])
                 elif live != original:
                     failures.append(f"Preserved newer configuration: {path} changed after the plugin's write")
+            except SessionReplaced as exc:
+                # Never touch the remaining backed-up files after a definite replacement.
+                self.recovery.unlink(missing_ok=True)
+                self.finish(pending, "restore_failed", str(exc))
+                return
             except (OSError, ValueError) as exc:
+                file_io_failed |= isinstance(exc, OSError)
                 failures.append(f"{path}: {exc}")
         try:
             self.check_rollback_session(pending)
@@ -253,7 +279,7 @@ class Session:
             self.check_rollback_session(pending)
             active = snapshot(restored)
             if matches(wanted, active):
-                retryable = False
+                retryable = file_io_failed
             else:
                 failures.append("The compositor did not restore all available displays")
             if self.backend.mirror_mode == "window" and "mirrorBefore" in pending:
@@ -278,15 +304,10 @@ class Session:
             failures.append(str(exc))
             blocked = True
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            retryable |= file_io_failed or isinstance(exc, (OSError, subprocess.TimeoutExpired))
             failures.append(str(exc))
-        if retryable and not blocked:
-            # Limit manual retries to this transaction and the original compositor
-            # instance. Repeated failures do not extend the retry window.
-            pending.setdefault("retryUntil", time.monotonic() + 120)
-            if time.monotonic() < pending["retryUntil"]:
-                atomic(self.recovery, json.dumps(pending))
-            else:
-                self.recovery.unlink(missing_ok=True)
+        if retryable and not blocked and pending.get("rollback"):
+            defer_recovery(self.recovery, pending)
         else:
             self.recovery.unlink(missing_ok=True)
         if failures:
@@ -473,7 +494,13 @@ def main(action, raw=None):
         if pending and pending.get("rollback"):
             try:
                 session.check_rollback_session(pending)
-            except (OSError, ValueError) as exc:
+            except OSError:
+                # A failed foreground probe does not end the preview or disarm
+                # its timer. Explicit restore and overdue previews can defer
+                # recovery below if the original peer is still unavailable.
+                if action != "restore" and time.monotonic() < pending["deadline"]:
+                    raise
+            except ValueError as exc:
                 session.finish(pending, "restore_failed", f"Could not restore the original compositor session: {exc}")
                 session.stop_timer(pending)
                 pending = None
