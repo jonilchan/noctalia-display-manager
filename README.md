@@ -1,6 +1,6 @@
 # Noctalia Display Manager
 
-Inspect and arrange Wayland displays from Noctalia. On backends that allow editing, you can preview modes, refresh rates, scale, rotation and placement before keeping a change. Unconfirmed previews roll back after 15 seconds.
+Inspect and arrange Wayland displays from Noctalia. On backends that allow editing, you can preview modes, refresh rates, scale, rotation and placement before keeping a change. Unconfirmed previews begin rollback when the 15-second window expires.
 
 ![Arrangement tab with two test displays](docs/screenshots/panel.png)
 
@@ -10,7 +10,7 @@ Inspect and arrange Wayland displays from Noctalia. On backends that allow editi
 
 | Compositor | What the plugin can change | Duplication | VRR |
 | --- | --- | --- | --- |
-| [Niri](docs/setup.md#use-niri-displays) | Preview; save to KDL when verified | Fullscreen window copy | Toggle on supported outputs |
+| [Niri](docs/setup.md#use-niri-displays) | Preview; save to KDL when verified | Fullscreen window copy | View current activity |
 | [Hyprland](docs/setup.md#enable-hyprland-display-changes) | Opt-in editing and managed Lua | Native | Not edited |
 | [Umbriel](docs/setup.md#use-umbriel-displays) | Read-only by default; opt in to session edits or managed TOML | Fullscreen window copy | Native policy selector |
 | [Sway](docs/setup.md#use-sway-or-scroll-displays) | Session-only editing and saved profiles | No | Toggle on supported outputs |

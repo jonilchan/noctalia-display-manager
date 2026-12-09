@@ -6,7 +6,7 @@ Install the plugin from the [README](../README.md) first. Start Noctalia inside 
 
 Use Niri 25.11 or newer. Noctalia needs `NIRI_SOCKET` from the session. If Niri starts with a nondefault configuration, pass `NIRI_CONFIG` to Noctalia too.
 
-The plugin can save to KDL only when it can verify that the connected Niri process is using that configuration and observe a successful reload. It checks the process's configuration log via `journalctl`; if the journal or active-path evidence is unavailable, the panel offers **Keep for this session** instead. A session-only preview does not write KDL. If a verified save needs a new block, the panel shows the destination and asks for approval.
+The plugin can save to KDL only when it can verify that the connected Niri process is using that configuration and observe a successful reload. It checks the process's configuration log via `journalctl`; if the journal or active-path evidence is unavailable, the panel offers **Keep for this session** instead. A session-only preview does not write KDL. If a verified save needs a new block, the panel shows the destination and asks for approval. The panel shows whether VRR is currently active; it does not change the Niri VRR policy. Use Niri’s configuration to select always-on or on-demand VRR.
 
 Optional keybind:
 

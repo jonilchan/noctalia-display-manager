@@ -9,6 +9,7 @@
   "vrr_policy": {"disabled": "关闭", "always": "始终开启", "fullscreen": "当前工作区全屏时开启", "fullscreen_any": "任一工作区全屏时开启"},
   "vrr_active": "当前显示器已启用可变刷新。",
   "vrr_inactive": "当前显示器未启用可变刷新。",
+  "niri_vrr_read_only": "Niri 只报告当前 VRR 活动，无法读取回退所需的原始策略。",
   "keep_session": "仅保留到本次会话结束",
   "apply_session_hint": "先预览，确认后仅在本次会话保留。",
   "session_kept": "显示布局已在本次会话保留",

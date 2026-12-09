@@ -5,6 +5,8 @@ import socket
 import stat
 import struct
 
+from .process import available_timeout, check_deadline
+
 
 def endpoint_paths(backend):
     """Every endpoint used for output writes (including wlroots/Wayland)."""
@@ -45,7 +47,7 @@ def endpoint_identity(path, expected=None):
     # A process start tick disambiguates a recycled PID, and peer credentials
     # also protect against recycled socket inodes.
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(1)
+        client.settimeout(available_timeout(1))
         client.connect(path)
         size = struct.calcsize("3i")
         pid, uid, _ = struct.unpack("3i", client.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, size))
@@ -53,6 +55,7 @@ def endpoint_identity(path, expected=None):
         raise ValueError(f"Unexpected compositor socket owner: {path}")
     # Process names can contain spaces or parentheses. Fields after the last
     # ')' begin with field 3 (state); starttime is field 22.
+    check_deadline()
     fields = Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()
     if len(fields) <= 19 or socket_signature(path) != signature:
         raise ValueError(f"Compositor socket changed during lookup: {path}")

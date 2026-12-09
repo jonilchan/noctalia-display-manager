@@ -139,8 +139,9 @@ def matches(expected, actual):
         for name, state in expected.items())
 
 
-def rollback_layout(before, preview, current, detected, matching):
-    """Revert only values this preview changed that still have its value."""
+def rollback_layout(before, preview, current, detected, matching, steps=None):
+    """Revert final or intermediate values written by this preview, preserving other edits."""
+    steps = steps or {}
     absent = object()
     sizes = {"width", "height"}
     policy = {"vrrPolicy", "vrrOverride", "vrrSelector"}
@@ -162,6 +163,9 @@ def rollback_layout(before, preview, current, detected, matching):
         keys = (original.keys() | shown.keys()) - sizes
         changed = keys if not equal(original, shown, {"enabled"}) else {
             key for key in keys if not equal(original, shown, {key})}
+        checkpoints = steps.get(name, ())
+        changed.update(key for step in checkpoints for key in step.keys() - {"enabled"} - sizes
+                       if key in original and not equal(original, step, {key}))
         if not changed:
             continue
         if name not in matching:
@@ -197,7 +201,8 @@ def rollback_layout(before, preview, current, detected, matching):
             if equal(now, original, group) or ("mirror" in group and original.get("mirror")
                                                 and equal(now, original, group - {"x", "y"})):
                 continue
-            if not equal(now, shown, compared):
+            owned_step = any(compared <= step.keys() and equal(now, step, compared) for step in checkpoints)
+            if not equal(now, shown, compared) and not owned_step:
                 conflicts.append(f"Preserved newer settings on {name}: " + ", ".join(sorted(group)))
                 continue
             for key in group:

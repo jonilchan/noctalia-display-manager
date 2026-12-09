@@ -10,6 +10,7 @@ import stat
 import time
 
 from .config_editor import atomic, read
+from .process import SocketBudget, available_timeout, check_deadline, preview_active
 from .state import validate_plan
 
 VERSION = "0.57.2"
@@ -37,6 +38,11 @@ def instance_path():
 
 def ipc(path, request):
     with socket.socket(socket.AF_UNIX) as connection:
+        if preview_active():
+            budget = SocketBudget(connection, 4)
+            budget.connect(str(path))
+            budget.sendall(request.encode())
+            return budget.read_all().decode().strip()
         connection.settimeout(4)
         connection.connect(str(path))
         connection.sendall(request.encode())
@@ -189,7 +195,8 @@ class Hyprland:
         for _ in range(14):
             if condition():
                 return
-            time.sleep(.15)
+            time.sleep(available_timeout(.15))
+            check_deadline()
         raise ValueError(error)
 
     def write(self, states, expected_source, transaction, record, verify):

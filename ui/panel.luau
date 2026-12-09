@@ -617,6 +617,9 @@ local function settingsPage(name, names)
         edit(name, "vrrPolicy", policies[tonumber(i) + 1]); render()
       end)))
       table.insert(settings, muted(tr(output.vrr_enabled and "vrr_active" or "vrr_inactive")))
+    elseif output.vrr_supported and view.compositor == "niri" then
+      table.insert(settings, field(tr("vrr"), muted(tr(output.vrr_enabled and "vrr_active" or "vrr_inactive"))))
+      table.insert(settings, muted(tr("niri_vrr_read_only")))
     elseif output.vrr_supported and (view.capabilities or {}).vrrEdit ~= false then
       local vrr = if fields.vrr == nil then old.vrr else fields.vrr
       table.insert(settings, field(tr("vrr"), ui.toggle({ checked = vrr == true, onChange = function(value)
