@@ -60,6 +60,6 @@ python3 -m unittest discover -s tests -v
 noctalia plugins lint .
 ```
 
-See [backend architecture](docs/display-backends.md) and [verification](docs/verification.md) before adding another adapter. Follow the upstream translation workflow for community submissions.
+See [backend architecture](docs/display-backends.md), [local compositor testing](docs/local-compositor-testing.md), and [verification](docs/verification.md) before adding another adapter. Follow the upstream translation workflow for community submissions.
 
 [MIT license](LICENSE).

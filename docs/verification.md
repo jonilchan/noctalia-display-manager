@@ -1,6 +1,25 @@
 # Verification
 
-See [the adapter capability matrix](#adapter-capability-matrix) before testing on real hardware.
+See [local compositor testing](local-compositor-testing.md) for the nested runner and [the adapter capability matrix](#adapter-capability-matrix) before testing on real hardware.
+
+## Local smoke test on 2026-12-09
+
+The Fedora 45 host was running Niri 26.04. A standalone nested Niri check verified scale 1.0 → 1.25 and native readback of 1.0 after the 15-second timer.
+
+- Sway 1.12 and the Scroll Fedora package 1.12.22 (reports 1.13-dev) listed two nested outputs. The edit was refused because the current mode was custom.
+- Labwc 0.20.2, Mango 0.19.13 and Umbriel 1.0.0 (nightly build from 2026-12-08) listed two nested outputs and reported read-only by default. With editing enabled, each refused the nested mode. The Sway, Labwc and Mango reruns also confirmed unchanged native state after refusal. Advertised-mode preview and rollback remain pending for these five compositors.
+- KWin started, but its KScreen client aborted. This run did not verify KDE inventory or the settings shortcut. Hyprland and dwl were not run in this round. The earlier Hyprland results are recorded below.
+- The batch ended the host session while it had access to the host user manager. The runner now requires a disposable VM, uses private compositor sockets and bus, and limits access to the guest user manager to the plugin timer commands.
+
+The local run exercised the CLI. Panel, persistence and physical-display checks retain their separate coverage below.
+
+## Disposable Fedora 45 VM retest on 2026-12-09
+
+- Niri 26.04 passed inventory, explicit Restore, and the 15-second systemd rollback on its nested Winit output. Native IPC returned 1.0 → 1.25 → 1.0 for both preview cycles.
+- Hyprland 0.57.2 passed inventory, explicit Restore, and timer rollback inside a nested Niri session. Native IPC returned 2.0 → 1.0 → 2.0 for both cycles. With Weston as the parent, Aquamarine could not create an allocator. The Niri parent let it initialize and use the managed Lua fixture.
+- Sway 1.12, Scroll (1.12.22 package), Labwc 0.20.2, stock dwl 0.9, Mango 0.19.13, and Umbriel 1.0.0 (2026-12-08 nightly) each passed two-output nested inventory. An edit to an unadvertised mode was refused, with unchanged native output state and no pending transaction. Labwc, dwl, Mango, and Umbriel also passed the default read-only check.
+- KWin and KScreen 6.8.4 passed two-output nested inventory and read-only capability. Noctalia 5.6.0 reported the plugin panel open, and the native KDE display settings launcher returned success.
+- The six wlroots backends also passed manual Restore and the independent 15-second timer on the connected VirtIO DRM output. Native IPC returned 1.0 → 1.25 → 1.0 for both cycles. This run used VirGL and a logind session on the VM's active text console. Earlier runs launched from SSH reached inventory but failed at the first mode or buffer commit. The successful DRM check used one connected output.
 
 ## Rollback and hotplug regression checks
 
