@@ -1,4 +1,5 @@
 {
+  "no_saved_profiles": "No saved display profiles yet.",
   "vrr_policy": {"disabled": "Off", "always": "Always", "fullscreen": "Fullscreen on active workspace", "fullscreen_any": "Fullscreen on any workspace"},
   "vrr_active": "Adaptive sync is active now.",
   "vrr_inactive": "Adaptive sync is not active now.",

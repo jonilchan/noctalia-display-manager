@@ -80,7 +80,7 @@ class LabwcTest(unittest.TestCase):
         reader = LabwcReader(Path("/test/wayland"), "42")
         stream = io.StringIO()
         with (patch.object(reader, "outputs", side_effect=[first, first, second, ValueError("done")]),
-              patch("backend.labwc.time.sleep"), redirect_stdout(stream), self.assertRaisesRegex(ValueError, "done")):
+              patch("backend.wlr_session.time.sleep"), redirect_stdout(stream), self.assertRaisesRegex(ValueError, "done")):
             reader.events()
         self.assertEqual(stream.getvalue().splitlines(), ["outputs", "outputs"])
 
@@ -90,13 +90,13 @@ class LabwcTest(unittest.TestCase):
             detected = normalize([output("DP-1")])
             current = snapshot(detected)
             wanted = {"DP-1": {**current["DP-1"], "x": 50}}
-            with (patch("backend.labwc.kanshi_running", return_value=True), patch("backend.labwc.command") as run,
+            with (patch("backend.wlr_session.kanshi_running", return_value=True), patch("backend.wlr_session.command") as run,
                   self.assertRaisesRegex(ValueError, "Kanshi")):
                 backend.stage_config(wanted, {}, detected)
                 run.assert_not_called()
-            with (patch("backend.labwc.kanshi_running", return_value=False),
+            with (patch("backend.wlr_session.kanshi_running", return_value=False),
                   patch.object(backend, "outputs", return_value=detected),
-                  patch("backend.labwc.command", side_effect=ValueError("dryrun rejected")) as run):
+                  patch("backend.wlr_session.command", side_effect=ValueError("dryrun rejected")) as run):
                 with self.assertRaisesRegex(ValueError, "dryrun rejected"):
                     backend.apply(wanted, current, list(wanted))
                 self.assertEqual(run.call_args.args[:2], ("wlr-randr", "--dryrun"))
@@ -119,8 +119,8 @@ class LabwcTest(unittest.TestCase):
                 return ""
 
             with (patch.object(LabwcBackend, "socket_identity", return_value=(1, 2)) as socket,
-                  patch("backend.labwc.kanshi_running", return_value=False),
-                  patch("backend.labwc.command", side_effect=wlr_randr),
+                  patch("backend.wlr_session.kanshi_running", return_value=False),
+                  patch("backend.wlr_session.command", side_effect=wlr_randr),
                   patch("backend.display_manager.command") as timer, patch.object(Session, "stop_timer")):
                 pending = main("preview", '{"DP-1":{"x":20}}')["pending"]
                 self.assertEqual(timer.call_args.args[-2:], ("timeout", pending["id"]))

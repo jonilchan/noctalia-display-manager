@@ -32,6 +32,12 @@ Start Noctalia inside Labwc with `wlr-randr` 0.5 or newer installed. Outputs are
 
 Pause Kanshi before enabling display changes. The plugin refuses to write while it sees a same-user Kanshi process rather than trying to take over. This adapter does not expose DPMS, VRR editing, custom modes, or duplication.
 
+### Use Mango displays
+
+Start Noctalia inside Mango with `wlr-randr` 0.5 or newer. The plugin lists displays by default. To edit mode, refresh rate, scale, rotation, and position for active displays, set `NOCTALIA_MANGO_EDIT=1` in Noctalia's Mango session. Edit mode also requires Mango's inherited `MANGO_INSTANCE_SIGNATURE`. Confirmation keeps changes only for that session and does not rewrite `monitor_rule` entries.
+
+Wake and enable all connected outputs before previewing. Mango reports both a sleeping output and a disabled one as disabled in this output protocol, so the plugin does not change enablement or use the built-in screen-switch presets. Saved layout profiles are separate from Labwc. Kanshi blocks edits, and the adapter does not manage mirror, VRR, DPMS, or custom modes.
+
 ### Use Sway or Scroll displays
 
 Run Noctalia inside Sway with `swaymsg`, or inside Scroll with `scrollmsg`. The adapter uses `SWAYSOCK` or `SCROLLSOCK` respectively and previews advertised modes, scale, rotation, position, and VRR on supported outputs. Scroll’s standard socket advertised through `SWAYSOCK` also works; profiles and rollback state are separate. It uses the same 15-second timeout and per-compositor profiles. **Keep for this session** does not modify or reload either compositor’s config. After a session restarts, a saved profile can be reapplied from the panel.
