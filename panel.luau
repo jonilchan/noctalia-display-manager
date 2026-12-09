@@ -768,11 +768,11 @@ render = function()
     end
     table.insert(layout, row(tabs))
   end
+  -- Let the active view scroll within the space left by the header and footer.
   -- Retain the pixel stream so switching tabs preserves its current frame and connection.
-  table.insert(layout, ui.scroll({ key = "arrangement-view", visible = showArrangement, gap = 11, height = 400 }, arrangement))
+  table.insert(layout, ui.scroll({ key = "arrangement-view", visible = showArrangement, gap = 11, flexGrow = 1 }, arrangement))
   if not showArrangement then
-    table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11,
-      height = pending and 375 or 340 }, children))
+    table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11, flexGrow = 1 }, children))
   end
   if not pending and (tab == "arrangement" or tab == "displays") and #names > 0 then
     local changed = next(draft) ~= nil
@@ -787,7 +787,7 @@ render = function()
     table.insert(actions, button(tr("apply"), preview, changed and not busy, true))
     table.insert(layout, ui.column({ gap = 7 }, { ui.separator({ spacing = 0 }), row(actions) }))
   end
-  panel.render(ui.column({ padding = 16, gap = 9 }, layout))
+  panel.render(ui.column({ padding = 16, gap = 9, flexGrow = 1 }, layout))
 end
 
 noctalia.state.watch("displayView", function(value)
