@@ -42,7 +42,8 @@
     "choose_internal": "请指定哪台是内屏",
     "invalid_profile": "请输入未使用的方案名称",
     "profile_error": "无法保存方案",
-    "overlap": "显示器不能重叠"
+    "overlap": "显示器不能重叠",
+    "unchanged": "当前显示设置已一致，无需应用。"
   },
   "displays": "显示设置",
   "arrangement": "布局",

@@ -260,14 +260,14 @@ class Session:
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
-    def preview(self, edits):
+    def preview(self, edits) -> bool:
         if self.pending():
             raise ValueError("A preview is already in progress")
         detected = outputs()
         before, desired = target_states(detected, edits)
         changed = {name: state for name, state in desired.items() if state != before[name]}
         if not changed:
-            raise ValueError("No changes to preview")
+            return False
         config = Config(root_config())
         persisted = {name: save_values(state, before[name], detected[name]) for name, state in changed.items()}
         updates, approvals = config.plan(persisted, detected)
@@ -294,6 +294,7 @@ class Session:
             if not matches(desired, observed):
                 raise ValueError("Niri did not apply the requested mode, scale or layout")
             atomic(self.status, json.dumps({"status": "preview", "detail": ""}))
+            return True
         except Exception:
             if armed:
                 self.restore(pending)
@@ -359,7 +360,8 @@ def main(action, raw=None):
                 atomic(session.status, json.dumps({"status": "interrupted",
                        "detail": "Outputs or Niri configuration changed during preview"}))
         elif action == "preview":
-            session.preview(json.loads(raw))
+            if not session.preview(json.loads(raw)):
+                return {**session.view(), "status": "unchanged", "detail": ""}
         elif action in ("keep", "restore"):
             request = json.loads(raw)
             if not pending or pending["id"] != request["id"]:

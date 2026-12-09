@@ -117,6 +117,24 @@ class ConfigTest(unittest.TestCase):
 
 
 class TransactionTest(unittest.TestCase):
+    def test_matching_settings_return_neutral_status_without_starting_preview(self):
+        hardware = {"DP-1": detected("DP-1")}
+        with (
+            tempfile.TemporaryDirectory() as runtime,
+            patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"}),
+            patch("display_manager.outputs", return_value=hardware),
+            patch("display_manager.Config") as config,
+            patch("display_manager.command") as command,
+        ):
+            from display_manager import main
+            result = main("preview", '{"DP-1":{"enabled":true,"x":0,"y":0}}')
+            self.assertEqual(result["status"], "unchanged")
+            self.assertEqual(result["detail"], "")
+            self.assertIsNone(result["pending"])
+            self.assertEqual(main("view")["status"], "ready")
+            config.assert_not_called()
+            command.assert_not_called()
+
     def test_preview_exposes_subsecond_time_for_confirmation_progress(self):
         with tempfile.TemporaryDirectory() as runtime, patch.dict("os.environ", {
             "XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"

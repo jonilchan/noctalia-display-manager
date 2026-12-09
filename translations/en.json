@@ -42,7 +42,8 @@
     "choose_internal": "Choose which display is internal",
     "invalid_profile": "Enter a unique profile name",
     "profile_error": "Could not save profiles",
-    "overlap": "Displays cannot overlap"
+    "overlap": "Displays cannot overlap",
+    "unchanged": "The current display settings already match. No changes to apply."
   },
   "displays": "Display Settings",
   "arrangement": "Arrangement",
