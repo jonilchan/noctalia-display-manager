@@ -8,7 +8,7 @@ import threading
 import unittest
 
 try:
-    import canvas
+    from backend import canvas
 except ModuleNotFoundError as error:
     if error.name != "PIL":
         raise

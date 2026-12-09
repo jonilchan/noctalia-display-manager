@@ -3,8 +3,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from display_manager import matches, snapshot, target_states, validate_layout
-from hyprland import Hyprland, normalize, render
+from backend.display_manager import matches, snapshot, target_states, validate_layout
+from backend.hyprland import Hyprland, normalize, render
 
 
 def monitor(name, index, *, mirror="none", disabled=False):

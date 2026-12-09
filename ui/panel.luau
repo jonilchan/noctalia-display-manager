@@ -308,7 +308,7 @@ local function startCanvas()
   local token = tostring(noctalia.nowMs()) .. "-" .. tostring(math.random(10000, 99999))
   local directory = runtime .. "/ndm-" .. token
   canvasProbe = token
-  local helper = noctalia.pluginDir() .. "/canvas.py"
+  local helper = noctalia.pluginDir() .. "/backend/canvas.py"
   if not noctalia.runAsync({ "python3", helper, "--probe" }, function(result)
     if not opened or canvasProbe ~= token then return end
     if result.exitCode == 0 and noctalia.mkdirAll(directory) then
@@ -439,7 +439,7 @@ local function diagram(names)
   end
   if not canvasStarted then
     local directory = canvasDir
-    local helper = noctalia.pluginDir() .. "/canvas.py"
+    local helper = noctalia.pluginDir() .. "/backend/canvas.py"
     noctalia.writeFile(directory .. "/keepalive", "")
     canvasStarted = noctalia.runAsync({ "python3", helper, directory }) and
       noctalia.runAsync({ "python3", helper, "--wait", directory }, function(result)
