@@ -46,11 +46,13 @@ Add **Noctalia Display Manager** via **Settings → Bar → Widgets → Add Widg
 - **Profiles:** On editable backends, save layouts in Noctalia and preview them before applying. Built-in screen-switching presets appear only when that backend can enable and disable outputs.
 - **Duplicate:** On Niri and Umbriel, `wl-mirror` puts a fullscreen copy on each target; switching its workspace can hide it. On Hyprland, apply and confirm a native mirror layout. KDE shows existing duplication without changing it.
 
+The panel follows Noctalia’s interface language. English is the fallback; select Simplified Chinese in Noctalia’s settings for Chinese labels.
+
 ## Development
 
 - `plugin.toml` declares the plugin and its Luau entries under `ui/`.
 - `display_manager.py` is the stable CLI; `backend/` contains the shared transaction flow, compositor adapters and canvas.
-- `translations/` holds English and Simplified Chinese; `tests/` holds the regression tests; `docs/` holds screenshots, setup and verification.
+- `translations/` contains `en.json` and `zh-Hans.json`; `tests/` holds the regression tests; `docs/` holds screenshots, setup and verification.
 - Keep `thumbnail.webp` at the plugin root for the Noctalia store.
 
 ```sh
