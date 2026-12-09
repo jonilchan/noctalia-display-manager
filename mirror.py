@@ -1,4 +1,4 @@
-"""Run one fullscreen output mirror per display manager session."""
+"""Manage the fullscreen windows for a display duplication group."""
 
 import json
 import os
@@ -21,8 +21,30 @@ def find_mirror():
     return None
 
 
-def enabled(detected, name):
-    return name in detected and detected[name].get("logical") is not None
+def active_names(detected):
+    return {name for name, output in detected.items() if output.get("logical") is not None}
+
+
+def eligible(plan, active):
+    if not plan or plan["source"] not in active:
+        return None
+    targets = [name for name in plan["targets"] if name in active]
+    return {"source": plan["source"], "targets": targets} if targets else None
+
+
+def validate_plan(plan, active):
+    if not isinstance(plan, dict):
+        raise ValueError("Invalid duplication group")
+    source, targets = plan.get("source"), plan.get("targets")
+    if not isinstance(source, str) or not isinstance(targets, list) or not targets:
+        raise ValueError("Select a source and at least one target display")
+    if any(not isinstance(name, str) for name in targets):
+        raise ValueError("Invalid duplication target")
+    if source in targets or len(targets) != len(set(targets)):
+        raise ValueError("Source and target displays must be distinct")
+    if not {source, *targets} <= active:
+        raise ValueError("Every display in the duplication group must be enabled")
+    return {"source": source, "targets": sorted(targets)}
 
 
 class Mirror:
@@ -31,7 +53,14 @@ class Mirror:
         self.command = command
 
     def state(self):
-        return json.loads(read(self.state_path)) if self.state_path.exists() else {"status": "idle"}
+        if not self.state_path.exists():
+            return {"status": "idle"}
+        state = json.loads(read(self.state_path))
+        if "unit" in state:
+            # Activity started by the previous single-target release.
+            return {"status": state["status"], "source": state["source"],
+                    "units": {state["target"]: state["unit"]}}
+        return state
 
     def save(self, state):
         atomic(self.state_path, json.dumps(state))
@@ -42,67 +71,99 @@ class Mirror:
         except ValueError:
             return False
 
+    def stop_units(self, units):
+        active = [unit for unit in units if self.running(unit)]
+        if active:
+            self.command("systemctl", "--user", "stop", *active)
+
     def stop(self, state, status="idle"):
-        if state.get("unit") and self.running(state["unit"]):
-            self.command("systemctl", "--user", "stop", state["unit"])
+        self.stop_units(state.get("units", {}).values())
         self.save({"status": status})
 
     def view(self, detected):
         state = self.state()
-        unit = state.get("unit")
-        if unit and not all(enabled(detected, state[key]) for key in ("source", "target")):
-            self.stop(state, "disconnected")
-            state = self.state()
-        elif unit and not self.running(unit):
-            state = {"status": "ended"}
-            self.save(state)
-        return {key: value for key, value in state.items() if key != "unit"} | {"available": find_mirror() is not None}
+        units = state.get("units", {})
+        active = active_names(detected)
+        if units:
+            survivors = {name: unit for name, unit in units.items()
+                         if state["source"] in active and name in active and self.running(unit)}
+            if survivors != units:
+                removed = set(units) - set(survivors)
+                self.stop_units(units[name] for name in removed)
+                if survivors:
+                    state["units"] = survivors
+                else:
+                    disconnected = state["source"] not in active or not set(units) <= active
+                    state = {"status": "disconnected" if disconnected else "ended"}
+                self.save(state)
+        view = {key: value for key, value in state.items() if key != "units"}
+        view["targets"] = sorted(state.get("units", {}))
+        view["available"] = find_mirror() is not None
+        return view
 
-    def window_location(self, title):
-        windows = json.loads(self.command("niri", "msg", "-j", "windows"))
-        window = next((item for item in windows if item.get("title") == title), None)
-        if not window:
-            return None, None
-        workspaces = json.loads(self.command("niri", "msg", "-j", "workspaces"))
-        output = next((item.get("output") for item in workspaces if item["id"] == window.get("workspace_id")), None)
-        return window["id"], output
+    def plan(self, detected):
+        state = self.view(detected)
+        return {"source": state["source"], "targets": state["targets"]} if state["targets"] else None
 
-    def start(self, source, target, detected):
-        if source == target or not all(enabled(detected, name) for name in (source, target)):
-            raise ValueError("Select two different enabled displays")
-        if self.view(detected)["status"] == "running":
-            raise ValueError("Stop the current mirror first")
-        binary = find_mirror()
-        if not binary:
+    def check(self, plan, active):
+        if plan is None:
+            return None
+        plan = validate_plan(plan, active)
+        if not find_mirror():
             raise ValueError("wl-mirror is not installed")
-        wayland_display = os.environ.get("WAYLAND_DISPLAY")
-        if not wayland_display:
+        if not os.environ.get("WAYLAND_DISPLAY"):
             raise ValueError("No Wayland display is available to wl-mirror")
+        return plan
 
-        token = uuid.uuid4().hex
-        unit = f"noctalia-display-mirror-{token}.service"
-        title = f"Noctalia Display Manager Mirror {token}"
-        state = {"status": "running", "source": source, "target": target, "unit": unit}
+    def positions(self, titles):
+        windows = json.loads(self.command("niri", "msg", "-j", "windows"))
+        workspaces = json.loads(self.command("niri", "msg", "-j", "workspaces"))
+        output_by_id = {item["id"]: item.get("output") for item in workspaces}
+        return {window["title"]: (window["id"], output_by_id.get(window.get("workspace_id")))
+                for window in windows if window.get("title") in titles}
+
+    def apply(self, plan, detected):
+        plan = self.check(plan, active_names(detected))
+        if plan == self.plan(detected):
+            return
+        self.stop(self.state())
+        if plan:
+            self.launch(plan)
+
+    def launch(self, plan):
+        binary = find_mirror()
+        tokens = {name: uuid.uuid4().hex for name in plan["targets"]}
+        units = {name: f"noctalia-display-mirror-{token}.service" for name, token in tokens.items()}
+        titles = {name: f"Noctalia Display Manager Mirror {token}" for name, token in tokens.items()}
+        state = {"status": "running", "source": plan["source"], "units": units}
         self.save(state)
         try:
-            self.command(
-                "systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}",
-                "--property=Type=exec", "--property=TimeoutStopSec=3s",
-                f"--setenv=WAYLAND_DISPLAY={wayland_display}",
-                f"--setenv=XDG_RUNTIME_DIR={os.environ['XDG_RUNTIME_DIR']}",
-                binary, "--scaling", "fit", "--fullscreen-output", target, "--title", title, source,
-            )
+            for name, unit in units.items():
+                self.command(
+                    "systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}",
+                    "--property=Type=exec", "--property=TimeoutStopSec=3s",
+                    f"--setenv=WAYLAND_DISPLAY={os.environ['WAYLAND_DISPLAY']}",
+                    f"--setenv=XDG_RUNTIME_DIR={os.environ['XDG_RUNTIME_DIR']}",
+                    binary, "--scaling", "fit", "--fullscreen-output", name, "--title", titles[name], plan["source"],
+                )
             deadline = time.monotonic() + 3
-            moved = False
-            while time.monotonic() < deadline and self.running(unit):
-                window_id, output = self.window_location(title)
-                if output == target:
-                    return
-                if window_id is not None and output and not moved:
-                    self.command("niri", "msg", "action", "move-window-to-monitor", "--id", str(window_id), target)
-                    moved = True
-                time.sleep(.10)
-            raise ValueError("wl-mirror did not open on the selected target display")
+            waiting = set(units)
+            moved = set()
+            while waiting and time.monotonic() < deadline:
+                positions = self.positions(titles.values())
+                for name in sorted(waiting):
+                    window_id, output = positions.get(titles[name], (None, None))
+                    if output == name:
+                        waiting.remove(name)
+                    elif output and name not in moved:
+                        self.command("niri", "msg", "action", "move-window-to-monitor", "--id", str(window_id), name)
+                        moved.add(name)
+                    if not self.running(units[name]):
+                        raise ValueError(f"wl-mirror stopped while opening on {name}")
+                if waiting:
+                    time.sleep(.10)
+            if waiting:
+                raise ValueError("wl-mirror did not open on: " + ", ".join(sorted(waiting)))
         except (OSError, ValueError, subprocess.SubprocessError):
             self.stop(state)
             raise

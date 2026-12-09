@@ -43,7 +43,8 @@
     "invalid_profile": "Enter a unique profile name",
     "profile_error": "Could not save profiles",
     "overlap": "Displays cannot overlap",
-    "unchanged": "The current display settings already match. No changes to apply."
+    "unchanged": "The current display settings already match. No changes to apply.",
+    "profile_mirror_missing": "Reconnect the displays used by this profile’s duplication group."
   },
   "displays": "Display Settings",
   "arrangement": "Arrangement",
@@ -71,7 +72,7 @@
   "mirror": "Duplicate",
   "mirror_window_hint": "The target shows a fullscreen copy. Switching its workspace can hide the copy.",
   "mirror_source": "Source display",
-  "mirror_target": "Target display",
+  "mirror_target": "Target displays",
   "mirror_start": "Start duplication",
   "mirror_stop": "Stop duplication",
   "mirror_running": "Duplicating",
@@ -79,5 +80,8 @@
   "mirror_needs_two": "Enable two displays in Display Settings to duplicate a display.",
   "mirror_ended": "The mirror window was closed.",
   "mirror_disconnected": "Duplication stopped because a display was disabled or disconnected.",
-  "mirror_open_display": "Open display settings"
+  "mirror_open_display": "Open display settings",
+  "mirror_save_profile": "Save a custom profile to keep these duplication choices.",
+  "mirror_after_keep": "Duplication after saving",
+  "mirror_stop_on_keep": "Stop duplication"
 }

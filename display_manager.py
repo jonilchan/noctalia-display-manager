@@ -12,7 +12,7 @@ import time
 import uuid
 
 from config_editor import Config, atomic, read, root_config
-from mirror import Mirror
+from mirror import Mirror, eligible
 
 
 TRANSFORMS = dict(zip(
@@ -236,8 +236,13 @@ class Session:
                       if name in detected and identity(detected[name]) == pending["identities"][name]}
             affected = [name for name, state in wanted.items() if not matches({name: state}, current)]
             failures.extend(apply_states(wanted, current, affected, best_effort=True))
-            if not matches(wanted, snapshot(outputs())):
+            restored = outputs()
+            active = snapshot(restored)
+            if not matches(wanted, active):
                 failures.append("Niri did not restore all available displays")
+            if "mirrorBefore" in pending:
+                matching = {name for name in wanted if name in active and active[name]["enabled"]}
+                self.mirror.apply(eligible(pending["mirrorBefore"], matching), restored)
             missing = set(pending["before"]) - set(wanted)
             if missing:
                 failures.append("Disconnected or changed: " + ", ".join(sorted(missing)))
@@ -254,6 +259,9 @@ class Session:
             remaining = max(0, math.ceil((pending["deadline"] - time.monotonic()) * 1000))
             public_pending["remainingMs"] = remaining
             public_pending["remaining"] = math.ceil(remaining / 1000)
+            public_pending["profile"] = pending.get("profile", False)
+            public_pending["duplicationChanged"] = pending.get("mirrorBefore") != pending.get("mirrorAfter")
+            public_pending["duplication"] = pending.get("mirrorAfter")
             public_pending["outputSetChanged"] = any(
                 state["enabled"] != pending["desired"][name]["enabled"]
                 for name, state in pending["before"].items()
@@ -263,24 +271,31 @@ class Session:
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
-    def preview(self, edits) -> bool:
+    def preview(self, edits, *, profile=False, duplication=None) -> bool:
         if self.pending():
             raise ValueError("A preview is already in progress")
         detected = outputs()
         before, desired = target_states(detected, edits)
         changed = {name: state for name, state in desired.items() if state != before[name]}
-        if not changed:
+        mirror_before = self.mirror.plan(detected)
+        enabled_after = {name for name, state in desired.items() if state["enabled"]}
+        mirror_after = (self.mirror.check(duplication, enabled_after) if profile
+                        else eligible(mirror_before, enabled_after))
+        if not changed and mirror_after == mirror_before:
             return False
-        config = Config(root_config())
         persisted = {name: save_values(state, before[name], detected[name]) for name, state in changed.items()}
-        updates, approvals = config.plan(persisted, detected)
-        config.validate(updates)
+        approvals, files = [], {}
+        if changed:
+            config = Config(root_config())
+            updates, approvals = config.plan(persisted, detected)
+            config.validate(updates)
+            files = fingerprints(config)
         transaction = uuid.uuid4().hex
         unit = "noctalia-display-rollback-" + transaction
         pending = {"id": transaction, "unit": unit, "deadline": time.monotonic() + 15,
                    "approvals": approvals, "persisted": persisted, "before": before, "desired": desired, "changed": list(changed),
                    "identities": {name: identity(output) for name, output in detected.items()},
-                   "files": fingerprints(config)}
+                   "files": files, "profile": profile, "mirrorBefore": mirror_before, "mirrorAfter": mirror_after}
         # Use a stable copy because the plugin store can replace the installed directory.
         for script in ("display_manager.py", "config_editor.py", "mirror.py"):
             atomic(self.path / script, read(Path(__file__).with_name(script)))
@@ -290,6 +305,7 @@ class Session:
             command("systemd-run", "--user", "--quiet", f"--unit={unit}", "--on-active=15s",
                     "--timer-property=AccuracySec=100ms", f"--setenv=NIRI_SOCKET={os.environ['NIRI_SOCKET']}",
                     f"--setenv=XDG_RUNTIME_DIR={os.environ['XDG_RUNTIME_DIR']}",
+                    *([f"--setenv=WAYLAND_DISPLAY={os.environ['WAYLAND_DISPLAY']}"] if os.environ.get("WAYLAND_DISPLAY") else []),
                     sys.executable, str(self.path / "display_manager.py"), "timeout", transaction)
             armed = True
             apply_states(desired, before, changed)
@@ -314,33 +330,40 @@ class Session:
             if ({name: identity(o) for name, o in detected.items()} != pending["identities"]
                     or not matches(pending["desired"], snapshot(detected))):
                 raise ValueError("Outputs changed during preview")
-            config = Config(root_config())
-            if fingerprints(config) != pending["files"]:
-                raise ValueError("Configuration changed during preview")
-            changed = {name: pending["desired"][name] for name in pending["changed"]}
-            updates, approvals = config.plan(pending["persisted"], detected)
-            if approvals != pending["approvals"]:
-                raise ValueError("Configuration destination changed")
-
-            def record(writes):
-                pending["writes"] = writes
-                self.record(pending)
-
-            config.commit(updates, pending["id"], record)
-            time.sleep(.35)
-            for _ in range(8):
-                if matches(pending["desired"], snapshot(outputs())):
-                    break
-                time.sleep(.15)
-            else:
-                raise ValueError("The reloaded configuration differs from the preview")
-            atomic(self.saved, json.dumps(changed))
+            saved = self.write_layout(pending) if pending["changed"] else None
+            if pending.get("profile") or pending.get("mirrorBefore") != pending.get("mirrorAfter"):
+                self.mirror.apply(pending.get("mirrorAfter"), outputs())
+            if saved:
+                atomic(self.saved, json.dumps(saved))
             self.finish(pending, "saved")
         except Exception:
             self.restore(pending)
             raise
         finally:
             self.stop_timer(pending)
+
+    def write_layout(self, pending):
+        config = Config(root_config())
+        if fingerprints(config) != pending["files"]:
+            raise ValueError("Configuration changed during preview")
+        changed = {name: pending["desired"][name] for name in pending["changed"]}
+        updates, approvals = config.plan(pending["persisted"], outputs())
+        if approvals != pending["approvals"]:
+            raise ValueError("Configuration destination changed")
+
+        def record(writes):
+            pending["writes"] = writes
+            self.record(pending)
+
+        config.commit(updates, pending["id"], record)
+        time.sleep(.35)
+        for _ in range(8):
+            if matches(pending["desired"], snapshot(outputs())):
+                break
+            time.sleep(.15)
+        else:
+            raise ValueError("The reloaded configuration differs from the preview")
+        return changed
 
 
 def main(action, raw=None):
@@ -357,20 +380,30 @@ def main(action, raw=None):
             pending = None
         if action == "view":
             if pending and (not matches(pending["desired"], snapshot(outputs()))
-                            or fingerprints(Config(root_config())) != pending["files"]):
+                            or (pending["files"] and fingerprints(Config(root_config())) != pending["files"])):
                 session.restore(pending)
                 session.stop_timer(pending)
                 atomic(session.status, json.dumps({"status": "interrupted",
                        "detail": "Outputs or Niri configuration changed during preview"}))
-        elif action == "preview":
-            if not session.preview(json.loads(raw)):
+        elif action in ("preview", "preview-profile"):
+            request = json.loads(raw)
+            profile = action == "preview-profile"
+            edits = request["edits"] if profile else request
+            duplication = (request.get("duplication") or None) if profile else None
+            if not session.preview(edits, profile=profile, duplication=duplication):
                 return {**session.view(), "status": "unchanged", "detail": ""}
         elif action == "mirror-start":
             if pending:
                 raise ValueError("Finish confirming the display settings before starting a mirror")
             request = json.loads(raw)
-            session.mirror.start(request["source"], request["target"], outputs())
+            targets = request.get("targets", [request.get("target")])
+            detected = outputs()
+            if session.mirror.plan(detected):
+                raise ValueError("Stop the active duplication before selecting a new group")
+            session.mirror.apply({"source": request["source"], "targets": targets}, detected)
         elif action == "mirror-stop":
+            if pending:
+                raise ValueError("Finish confirming the display settings before stopping duplication")
             session.mirror.stop(session.mirror.state())
         elif action in ("keep", "restore"):
             request = json.loads(raw)

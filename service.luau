@@ -3,7 +3,7 @@ local dataDir = noctalia.pluginDataDir()
 local profilePath = dataDir and dataDir .. "/profiles.json"
 local view = {}
 local busy, refreshNeeded = nil, false
-local queuedDecision, reviewId = nil, nil
+local queuedAction, reviewId = nil, nil
 local expiresMs, identifyUntil = nil, nil
 local mirrorRefreshAt = 0
 local profiles = {}
@@ -11,13 +11,19 @@ local profileName = nil
 local savedProfile = nil
 local mismatch = ""
 local profileTopology = nil
+local profileMirrorSource, profileMirrorTargets = nil, ""
+
+local function mirrorIdentity()
+  local mirror = view.mirror or {}
+  return mirror.source, table.concat(mirror.targets or {}, ",")
+end
 
 if profilePath then
   local raw = noctalia.readFile(profilePath)
   if raw then profiles = noctalia.json.decode(raw) or {} end
 end
 
-local function replaceView(fresh)
+local function replaceView(fresh, keptProfile)
   local previous = view.pending
   local pending = fresh.pending
   expiresMs = nil
@@ -29,12 +35,19 @@ local function replaceView(fresh)
     pending.uiDeadlineMs = expiresMs
   end
   view = fresh
+  if savedProfile and not pending and not keptProfile then
+    local source, targets = mirrorIdentity()
+    if source ~= profileMirrorSource or targets ~= profileMirrorTargets then
+      savedProfile, profileTopology = nil, nil
+      mismatch = ""
+    end
+  end
 end
 
 local function publish()
   local pending = view.pending
   view.reviewOnOutputs = pending ~= nil and
-    (pending.outputSetChanged == true or profileName ~= nil or pending.id == reviewId)
+    (pending.outputSetChanged == true or pending.profile == true or profileName ~= nil or pending.id == reviewId)
   noctalia.state.set("displayView", view)
   if view.reviewOnOutputs then
     if reviewId ~= pending.id then
@@ -55,11 +68,13 @@ end
 
 local run
 local function drain()
-  if queuedDecision then
-    local decision = queuedDecision
-    queuedDecision = nil
-    if view.pending and view.pending.id == decision.payload.id then
-      run(decision.action, decision.payload)
+  if queuedAction then
+    local queued = queuedAction
+    queuedAction = nil
+    local confirms = queued.action == "keep" or queued.action == "restore"
+    if (confirms and view.pending and view.pending.id == queued.payload.id)
+        or (not confirms and not view.pending) then
+      run(queued.action, queued.payload)
       return
     end
   end
@@ -72,8 +87,8 @@ run = function(action, payload)
   if busy then
     if action == "view" then
       refreshNeeded = true
-    elseif busy == "view" and (action == "keep" or action == "restore") and not queuedDecision then
-      queuedDecision = { action = action, payload = payload }
+    elseif busy == "view" and not queuedAction then
+      queuedAction = { action = action, payload = payload }
     end
     return
   end
@@ -89,10 +104,11 @@ run = function(action, payload)
     local fresh = result.exitCode == 0 and noctalia.json.decode(result.stdout or "")
     busy = nil
     if type(fresh) == "table" then
-      replaceView(fresh)
+      replaceView(fresh, action == "keep" and fresh.status == "saved" and profileName ~= nil)
       if action == "keep" and view.status == "saved" then
         savedProfile = profileName
         profileTopology = savedProfile and table.clone(view.detected) or nil
+        profileMirrorSource, profileMirrorTargets = mirrorIdentity()
       end
       if profileTopology then
         local changed = {}
@@ -161,6 +177,7 @@ end
 local function useProfile(which, internal)
   local detected, current = view.detected or {}, view.current or {}
   local edits, missing = {}, {}
+  local duplication = false
   if which == "internal" or which == "external" or which == "extend" then
     local x = 0
     if which ~= "extend" and not internal then
@@ -191,8 +208,8 @@ local function useProfile(which, internal)
   else
     local profile = profiles[which]
     if not profile then return end
-    local used = {}
-    for _, entry in pairs(profile) do
+    local used, resolved = {}, {}
+    for _, entry in pairs(profile.displays or profile) do
       local candidates = {}
       if entry.serial and entry.serial ~= "" then
         for name, output in pairs(detected) do
@@ -208,16 +225,32 @@ local function useProfile(which, internal)
       end
       if name and not used[name] then
         used[name] = true
+        resolved[entry.connector] = name
         edits[name] = entry.state
       else
         table.insert(missing, entry.connector)
       end
     end
     for name in pairs(detected) do if not used[name] then table.insert(missing, name) end end
+    if profile.duplication then
+      local source = resolved[profile.duplication.source]
+      local targets, unavailable = {}, {}
+      if not source then table.insert(unavailable, profile.duplication.source) end
+      for _, connector in ipairs(profile.duplication.targets) do
+        local target = resolved[connector]
+        if target then table.insert(targets, target) else table.insert(unavailable, connector) end
+      end
+      if #unavailable > 0 then
+        view.status, view.detail = "profile_mirror_missing", table.concat(unavailable, ", ")
+        publish()
+        return
+      end
+      duplication = { source = source, targets = targets }
+    end
   end
   profileName = which
   mismatch = table.concat(missing, ", ")
-  run("preview", edits)
+  run("preview-profile", { edits = edits, duplication = duplication })
 end
 
 local function writeProfiles(request)
@@ -241,7 +274,9 @@ local function writeProfiles(request)
       entries[connector] = { connector = connector, make = output.make, model = output.model,
         serial = output.serial, state = state }
     end
-    updated[name] = entries
+    local mirror = view.mirror
+    local duplication = mirror and mirror.status == "running" and { source = mirror.source, targets = mirror.targets } or false
+    updated[name] = { displays = entries, duplication = duplication }
   end
   noctalia.mkdirAll(dataDir)
   if noctalia.writeFile(profilePath, noctalia.json.encode(updated)) then
@@ -263,7 +298,7 @@ noctalia.state.watch("displayCommand", function(request)
   if request.action == "identify" then
     identify()
   elseif request.action == "profile" then
-    if not busy and not view.pending then useProfile(request.name, request.internal) end
+    if (not busy or busy == "view") and not view.pending then useProfile(request.name, request.internal) end
   elseif request.action == "saveProfile" or request.action == "renameProfile" or request.action == "deleteProfile" then
     writeProfiles(request)
   elseif request.action == "mirror-start" or request.action == "mirror-stop" then
@@ -281,7 +316,7 @@ function onIpc(event, payload)
     identify()
   elseif event == "refresh" then
     run("view")
-  elseif event == "profile" and payload and not busy and not view.pending then
+  elseif event == "profile" and payload and (not busy or busy == "view") and not view.pending then
     useProfile(payload)
   end
 end

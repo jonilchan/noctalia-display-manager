@@ -19,6 +19,8 @@
 | Animate the profile confirmation countdown between full seconds | Passed. Pixel samples taken during the same displayed second showed the progress bar shrinking. Restore and Keep and save both responded during animation |
 | Return to Arrangement after visiting Display Settings | Passed. After a nine-second tab switch, the canvas retained its socket and displayed the same pixels on the first capture after returning |
 | Start and stop display duplication from the panel | Passed in nested Noctalia using a two-output Niri fixture and a real user-level systemd unit. The target and source arguments matched the selection, Stop stopped the unit, and the Niri configuration stayed unchanged |
+| Apply and roll back a profile with two duplication targets | Passed with a three-output Niri fixture and two real user-level systemd units running a test executable. Confirming the group started both targets, canceling an extend-only preview retained them, a failed replacement restored the original group, and confirming an extend-only profile stopped both units |
+| Review how the Extend profile affects a running duplication group | Passed in nested Noctalia. The Duplicate tab listed both active targets and the confirmation layer showed that saving would stop duplication |
 | Run wl-mirror against two physical displays | Pending. Fedora wl-mirror 0.18.5 was installed and its executable and fullscreen-target options checked |
 | Add the status-bar widget and click its monitor icon | Passed in nested Noctalia. One click opened the panel and a second click closed it |
 | Show the pending preview and countdown in Noctalia | Passed. See the linked countdown screenshot in the README |

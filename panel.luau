@@ -2,7 +2,8 @@ local view, draft = {}, {}
 local selected, anchor, profile = nil, nil, nil
 local profileName, chosenInternal = "", nil
 local tab = "arrangement"
-local mirrorSource, mirrorTarget
+local mirrorSource
+local mirrorTargets = {}
 local revision, sequence = 0, 0
 local opened, approved = false, false
 local localError = nil
@@ -586,6 +587,11 @@ local function profiles(names)
     select(options, index - 1, function(i) profile = list[tonumber(i) + 1]; render() end),
     button(tr("apply_profile"), function() send("profile", { name = list[index], internal = chosenInternal }) end),
   }) }
+  local selectedProfile = custom and view.profiles[list[index]]
+  if selectedProfile and selectedProfile.duplication then
+    local duplication = selectedProfile.duplication
+    table.insert(children, muted(tr("mirror") .. " · " .. duplication.source .. " → " .. table.concat(duplication.targets, ", ")))
+  end
   if view.status == "choose_internal" and #names > 0 then
     local chosen = table.find(names, chosenInternal) or 1
     table.insert(children, row({ label(tr("choose_internal")), select(names, chosen - 1, function(i)
@@ -614,10 +620,11 @@ local function mirrorPage(names)
   local children = { muted(tr("mirror_window_hint")) }
   if info.status == "running" then
     table.insert(children, field(tr("mirror_source"), label(info.source)))
-    table.insert(children, field(tr("mirror_target"), label(info.target)))
+    table.insert(children, field(tr("mirror_target"), label(table.concat(info.targets, ", "))))
+    table.insert(children, muted(tr("mirror_save_profile")))
     table.insert(children, row({
       ui.label({ text = tr("mirror_running"), flexGrow = 1, fontWeight = "semibold" }),
-      button(tr("mirror_stop"), function() send("mirror-stop") end),
+      button(tr("mirror_stop"), function() send("mirror-stop") end, not view.pending),
     }))
   elseif not info.available then
     table.insert(children, label(tr("mirror_missing")))
@@ -644,19 +651,26 @@ local function mirrorPage(names)
         local focused = noctalia.focusedOutputName()
         mirrorSource = table.find(active, focused) and focused or active[1]
       end
+      mirrorTargets[mirrorSource] = nil
       local targets = {}
       for _, name in ipairs(active) do
-        if name ~= mirrorSource then table.insert(targets, name) end
+        if name ~= mirrorSource and mirrorTargets[name] then table.insert(targets, name) end
       end
-      if not table.find(targets, mirrorTarget) then mirrorTarget = targets[1] end
       table.insert(children, field(tr("mirror_source"), select(active, table.find(active, mirrorSource) - 1,
         function(i) mirrorSource = active[tonumber(i) + 1]; render() end, 210)))
-      table.insert(children, field(tr("mirror_target"), select(targets, table.find(targets, mirrorTarget) - 1,
-        function(i) mirrorTarget = targets[tonumber(i) + 1]; render() end, 210)))
+      table.insert(children, label(tr("mirror_target")))
+      for _, name in ipairs(active) do
+        if name ~= mirrorSource then
+          table.insert(children, field(name, ui.toggle({ checked = mirrorTargets[name] == true, onChange = function(value)
+            mirrorTargets[name] = value == "true"
+            render()
+          end })))
+        end
+      end
       table.insert(children, ui.row({ justify = "end" }, {
         button(tr("mirror_start"), function()
-          send("mirror-start", { payload = { source = mirrorSource, target = mirrorTarget } })
-        end, true, true),
+          send("mirror-start", { payload = { source = mirrorSource, targets = targets } })
+        end, #targets > 0 and not view.pending, true),
       }))
     end
     if info.status == "ended" or info.status == "disconnected" then

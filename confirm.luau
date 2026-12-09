@@ -49,6 +49,12 @@ render = function(now)
       ui.label({ text = tr("revert_in") .. " " .. tostring(seconds) .. " s", color = "on_surface_variant" }),
     }),
   }
+  if pending.duplicationChanged then
+    local group = pending.duplication
+    local detail = group and (group.source .. " → " .. table.concat(group.targets, ", ")) or tr("mirror_stop_on_keep")
+    table.insert(children, ui.label({ text = tr("mirror_after_keep"), fontWeight = "semibold" }))
+    table.insert(children, ui.label({ text = detail, color = "on_surface_variant", maxLines = 3 }))
+  end
   if #paths > 0 then
     table.insert(children, ui.label({ text = tr("append_to"), fontWeight = "semibold" }))
     table.insert(children, ui.label({ text = table.concat(paths, "\n"), maxLines = 4, color = "on_surface_variant" }))

@@ -64,9 +64,11 @@ binds {
 
 ## Duplicate a display
 
-Enable two displays, open **Duplicate**, select a source and target, and click **Start duplication**. **Stop duplication** closes the mirror window. Disabling or unplugging either display also stops it.
+Enable at least two displays, open **Duplicate**, select a source and one or more targets, and click **Start duplication**. **Stop duplication** closes the group's mirror windows. Disabling or unplugging a target removes only that target. Losing the source stops the group.
 
-Niri exposes no native output-duplication mode. The plugin opens a fullscreen `wl-mirror` window on the target and preserves the source aspect ratio. Switching the target's workspace or entering Overview can hide the mirror. Duplication does not write display settings to KDL.
+Niri exposes no native output-duplication mode. The plugin opens a fullscreen `wl-mirror` window on each selected target and preserves the source aspect ratio. Switching the target's workspace or entering Overview can hide the mirror. Duplication does not write display settings to KDL.
+
+Saving a custom profile records the active duplication group. Applying a profile previews display settings and changes the group when you choose **Keep and save**. Canceling or timing out restores the previous group along with the layout. Built-in profiles and older custom profiles restore normal extended/solo behavior and stop duplication on confirmation. Displays outside a profile's duplication group remain independent. Reconnect all displays listed in a saved duplication group before applying it.
 
 ## Files
 

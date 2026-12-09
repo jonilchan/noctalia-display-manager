@@ -43,7 +43,8 @@
     "invalid_profile": "请输入未使用的方案名称",
     "profile_error": "无法保存方案",
     "overlap": "显示器不能重叠",
-    "unchanged": "当前显示设置已一致，无需应用。"
+    "unchanged": "当前显示设置已一致，无需应用。",
+    "profile_mirror_missing": "请重新连接该方案要复制的显示器。"
   },
   "displays": "显示设置",
   "arrangement": "布局",
@@ -79,5 +80,8 @@
   "mirror_needs_two": "请先在显示设置中启用两台显示器。",
   "mirror_ended": "复制窗口已关闭。",
   "mirror_disconnected": "有一台显示器已关闭或断开，复制已停止。",
-  "mirror_open_display": "打开显示设置"
+  "mirror_open_display": "打开显示设置",
+  "mirror_save_profile": "保存自定义方案可以同时保留这组复制设置。",
+  "mirror_after_keep": "保留并保存后的复制方式",
+  "mirror_stop_on_keep": "停止复制"
 }
