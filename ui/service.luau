@@ -13,7 +13,7 @@ local profiles = {}
 local profileName = nil
 local savedProfile = nil
 local mismatch = ""
-local profileTopology = nil
+local profileTopology, profileLayout = nil, nil
 local profileMirrorSource, profileMirrorTargets = nil, ""
 
 local function mirrorIdentity()
@@ -21,12 +21,44 @@ local function mirrorIdentity()
   return mirror.source, table.concat(mirror.targets or {}, ",")
 end
 
+local function captureLayout(current)
+  local layout = {}
+  for name, row in pairs(current or {}) do layout[name] = table.clone(row) end
+  return layout
+end
+
+local layoutFields = { "enabled", "mode", "scale", "transform", "mirror", "x", "y" }
+local function sameLayout(expected, observed)
+  if type(observed) ~= "table" then return true end
+  for name, before in pairs(expected) do
+    local after = observed[name]
+    if not after then return false end
+    -- Dimensions are derived, and native mirrors can report their source position.
+    for _, field in ipairs(layoutFields) do
+      if not (before.mirror and before.mirror ~= "" and (field == "x" or field == "y")) then
+        local a, b = before[field], after[field]
+        if field == "scale" and type(a) == "number" and type(b) == "number" then
+          if math.abs(a - b) >= 0.001 then return false end
+        elseif a ~= b then
+          return false
+        end
+      end
+    end
+    -- Only compare known configured state, not transient activity or a missing policy read.
+    for _, field in ipairs({ "vrr", "vrrPolicy" }) do
+      if before[field] ~= nil and after[field] ~= nil and before[field] ~= after[field] then return false end
+    end
+  end
+  for name in pairs(observed) do if not expected[name] then return false end end
+  return true
+end
+
 local function replaceView(fresh, keptProfile)
   if fresh.profileFile ~= view.profileFile then
     profileFile = fresh.profileFile
     profileEpoch += 1
     profiles, profileRevisions = {}, {}
-    savedProfile, profileTopology, profileName, mismatch = nil, nil, nil, ""
+    savedProfile, profileTopology, profileLayout, profileName, mismatch = nil, nil, nil, nil, ""
   end
   local previous = view.pending
   local pending = fresh.pending
@@ -42,8 +74,10 @@ local function replaceView(fresh, keptProfile)
   if savedProfile and not pending and not keptProfile then
     local source, targets = mirrorIdentity()
     if source ~= profileMirrorSource or targets ~= profileMirrorTargets then
-      savedProfile, profileTopology = nil, nil
+      savedProfile, profileTopology, profileLayout = nil, nil, nil
       mismatch = ""
+    elseif profileLayout and not sameLayout(profileLayout, fresh.current) then
+      savedProfile, profileLayout = nil, nil
     end
   end
 end
@@ -160,6 +194,7 @@ run = function(action, payload)
       if action == "keep" and view.status == "saved" then
         savedProfile = profileName
         profileTopology = savedProfile and table.clone(view.detected) or nil
+        profileLayout = savedProfile and captureLayout(view.current) or nil
         profileMirrorSource, profileMirrorTargets = mirrorIdentity()
       end
       if profileTopology then
@@ -356,7 +391,7 @@ local function writeProfiles(request)
     end
     if request.action == "renameProfile" and savedProfile == old then savedProfile = name end
     if request.action == "deleteProfile" and savedProfile == old then
-      savedProfile, profileTopology = nil, nil
+      savedProfile, profileTopology, profileLayout = nil, nil, nil
       mismatch, view.profileMismatch = "", ""
     end
     if view.status == "invalid_profile" or view.status == "profile_error" then
@@ -373,9 +408,13 @@ noctalia.state.watch("displayCommand", function(request)
   elseif request.action == "nativeDisplaySettings" then
     local capabilities = view.capabilities or {}
     if capabilities.nativeSettings == "kde" and capabilities.nativeSettingsAvailable then
-      if not noctalia.runAsync({ "kcmshell6", "kcm_kscreen" }) then
-        noctalia.notifyError(noctalia.tr("kde_launch_failed"), noctalia.tr("open_kde_display_settings"))
+      local function launchFailed()
+        noctalia.notifyError(noctalia.tr("kde_launch_failed"), noctalia.tr("kde_launch_failed_hint"))
       end
+      local launcher = noctalia.pluginDir() .. "/backend/kde_settings.py"
+      if not noctalia.runAsync({ "python3", launcher }, function(result)
+        if result.exitCode ~= 0 or result.timedOut then launchFailed() end
+      end, 5000) then launchFailed() end
     end
   elseif request.action == "profile" then
     if (not busy or busy == "view") and not view.pending then useProfile(request.name, request.internal) end
@@ -384,7 +423,7 @@ noctalia.state.watch("displayCommand", function(request)
   elseif request.action == "mirror-start" or request.action == "mirror-stop" then
     run(request.action, request.payload)
   elseif request.action == "preview" or request.action == "preview-draft" or request.action == "view"
-      or request.action == "keep" or request.action == "restore" then
+      or request.action == "keep" or request.action == "restore" or request.action == "retry-restore" then
     if request.action == "preview" or request.action == "preview-draft" then profileName = nil; mismatch = "" end
     run(request.action, request.payload)
   end

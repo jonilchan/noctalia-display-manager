@@ -80,4 +80,6 @@ Start Noctalia inside a Plasma 6 Wayland session with `kscreen-doctor` available
 - Where saving to a configuration file is supported, the plugin backs up the managed file before replacing it. It leaves the main Hyprland Lua file and main Umbriel TOML file alone.
 - Preview and rollback use a private session directory in `XDG_RUNTIME_DIR`. The timer is bound to the compositor instance that started the preview. If the original compositor is gone, it will not change its replacement. On the original compositor, rollback preserves independent layout changes made after preview. If a driver or compositor stops responding, recovery may require a TTY.
 
+If a Niri rollback itself fails partway, reopen the panel and use **Retry rollback** when offered. The retry is available for two minutes, only for the original compositor instance, and it preserves unrelated layout changes. Starting a new preview supersedes it.
+
 See [verification](verification.md) for the hardware checklist.

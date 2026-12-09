@@ -120,6 +120,7 @@ class Session:
         self.path.mkdir(mode=0o700, exist_ok=True)
         self.backend.bind_runtime(self.path)
         self.marker = self.path / "pending.json"
+        self.recovery = self.path / "recovery.json"
         self.status = self.path / "status.json"
         self.saved = self.path / "saved.json"
 
@@ -140,6 +141,7 @@ class Session:
         try:
             self.check_rollback_session(pending)
         except (OSError, ValueError) as exc:
+            self.recovery.unlink(missing_ok=True)
             self.finish(pending, "restore_failed", f"Could not restore the original compositor session: {exc}")
             return
         return self.restore(pending, **options)
@@ -149,6 +151,20 @@ class Session:
 
     def record(self, pending):
         atomic(self.marker, json.dumps(pending))
+
+    def recovery_record(self):
+        try:
+            pending = json.loads(read(self.recovery))
+        except FileNotFoundError:
+            return None
+        if time.monotonic() >= pending["retryUntil"]:
+            self.recovery.unlink(missing_ok=True)
+            return None
+        return pending
+
+    def record_step(self, journal, pending, name, fields):
+        pending.setdefault("steps", {}).setdefault(name, []).append(fields)
+        atomic(journal, json.dumps(pending))
 
     def finish(self, pending, status, detail="", **extra):
         atomic(self.status, json.dumps({"status": status, "detail": detail, **extra}))
@@ -176,9 +192,12 @@ class Session:
         subprocess.run(["systemctl", "--user", "stop", pending["unit"] + ".timer"],
                        capture_output=True, timeout=3, check=False)
 
-    def restore(self, pending, *, interrupted=False):
+    def restore(self, pending, *, interrupted=False, retry=False):
         failures = []
         blocked = False
+        journal = self.recovery if retry else self.marker
+        repair = getattr(self.backend, "apply_recovery", None) if pending.get("rollback") else None
+        retryable = retry  # A temporary read failure does not consume a valid retry.
         for filename, change in reversed(list(pending.get("writes", {}).items())):
             path = Path(filename)
             try:
@@ -218,10 +237,19 @@ class Session:
             if affected:
                 target = current | wanted
                 validate_layout(target)
-                failures.extend(self.backend.apply(target, current, affected, best_effort=True))
+                if repair is not None:
+                    # The same adapter stages multiple moves during recovery. Keep
+                    # these in the write-ahead record too, even if a reply is lost.
+                    retryable = True
+                    failures.extend(repair(target, current, affected,
+                                           lambda name, fields: self.record_step(journal, pending, name, fields)))
+                else:
+                    failures.extend(self.backend.apply(target, current, affected, best_effort=True))
             restored = self.detect()
             active = snapshot(restored)
-            if not matches(wanted, active):
+            if matches(wanted, active):
+                retryable = False
+            else:
                 failures.append("The compositor did not restore all available displays")
             if self.backend.mirror_mode == "window" and "mirrorBefore" in pending:
                 now_matching = {name for name in matching if name in restored and active[name]["enabled"]
@@ -242,6 +270,16 @@ class Session:
             blocked = True
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             failures.append(str(exc))
+        if retryable and not blocked:
+            # Limit manual retries to this transaction and the original compositor
+            # instance. Repeated failures do not extend the retry window.
+            pending.setdefault("retryUntil", time.monotonic() + 120)
+            if time.monotonic() < pending["retryUntil"]:
+                atomic(self.recovery, json.dumps(pending))
+            else:
+                self.recovery.unlink(missing_ok=True)
+        else:
+            self.recovery.unlink(missing_ok=True)
         if failures:
             self.finish(pending, "restore_blocked" if blocked else "restore_failed", "\n".join(failures))
         elif interrupted:
@@ -266,7 +304,9 @@ class Session:
                 for name, state in pending["before"].items()
             )
         persist = self.transaction_persistent(pending) if pending and "changed" in pending else None
+        retry = None if pending else self.recovery_record()
         return {**output_view(self.backend, detected, persist=persist), "pending": public_pending,
+                "retryRestore": {"id": retry["id"]} if retry else None,
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
@@ -314,6 +354,7 @@ class Session:
         pending["rollback"] = pinned
         rollback_entry = self.stage_rollback()
         pending["deadline"] = time.monotonic() + 15
+        self.recovery.unlink(missing_ok=True)  # The next preview supersedes an old recovery.
         self.record(pending)
         armed = False
         try:
@@ -330,8 +371,7 @@ class Session:
                 else:
                     def record_step(name, fields):
                         check_deadline()
-                        pending.setdefault("steps", {}).setdefault(name, []).append(fields)
-                        self.record(pending)
+                        self.record_step(self.marker, pending, name, fields)
 
                     apply_preview(desired, before, changed, record_step)
                 observed = snapshot(self.detect())
@@ -453,6 +493,12 @@ def main(action, raw=None):
                     session.preview({group["source"]: {"enabled": True}}, mirror_action=True)
             else:
                 session.backend.stop_window_mirror()
+        elif action == "retry-restore":
+            request = json.loads(raw)
+            retry = session.recovery_record() if not pending else None
+            if retry is None or retry["id"] != request["id"]:
+                raise ValueError("This display recovery is no longer available")
+            session.restore_owned(retry, retry=True)
         elif action in ("keep", "restore"):
             request = json.loads(raw)
             if not pending or pending["id"] != request["id"]:

@@ -81,6 +81,29 @@ def fingerprints(config):
     return {str(path): hashlib.sha256(source.encode()).hexdigest() for path, source in config.sources.items()}
 
 
+def persistent_edits(states, before):
+    """Keep only changed KDL properties; a newly enabled output has no live baseline."""
+    result = {}
+    for name, state in states.items():
+        previous = before[name]
+        if state["enabled"] != previous["enabled"]:
+            # Enabling a disabled head is a structural change; keep the full approved
+            # layout so existing properties cannot make the reloaded layout differ.
+            result[name] = {key: state[key] for key in ("enabled", "mode", "scale", "transform", "x", "y")
+                            if key in state}
+            continue
+        if not state["enabled"]:
+            continue
+        values = {key: state[key] for key in ("mode", "scale", "transform")
+                  if key in state and state[key] != previous.get(key)}
+        # KDL represents both axes in a single node.
+        if any(state.get(key) != previous.get(key) for key in ("x", "y")):
+            values.update(x=state["x"], y=state["y"])
+        if values:
+            result[name] = values
+    return result
+
+
 class NiriBackend:
     id = "niri"
     can_edit = True
@@ -131,6 +154,9 @@ class NiriBackend:
     def apply_preview(self, wanted, current, touched, record_step):
         return apply_states(wanted, current, touched, record_step=record_step)
 
+    def apply_recovery(self, wanted, current, touched, record_step):
+        return apply_states(wanted, current, touched, best_effort=True, record_step=record_step)
+
     def stage_config(self, changes, persisted, detected):
         if not changes:
             return [], {}
@@ -138,7 +164,7 @@ class NiriBackend:
         if not can_verify(self.session_key, root):
             return [], {}  # Session-only when the compositor's active path cannot be verified.
         config = Config(root)
-        updates, approvals = config.plan(persisted, detected)
+        updates, approvals = config.plan(persistent_edits(persisted, snapshot(detected)), detected)
         config.validate(updates)
         return approvals, fingerprints(config)
 
@@ -154,7 +180,7 @@ class NiriBackend:
         config = Config(root)
         if fingerprints(config) != pending["files"]:
             raise ValueError("Configuration changed during preview")
-        updates, approvals = config.plan(pending["persisted"], self.outputs())
+        updates, approvals = config.plan(persistent_edits(pending["persisted"], pending["before"]), self.outputs())
         if approvals != pending["approvals"]:
             raise ValueError("Configuration destination changed")
 

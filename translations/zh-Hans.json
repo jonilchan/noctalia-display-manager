@@ -1,6 +1,7 @@
 {
   "kde_read_only_detail": "KDE 会同时应用和保存显示设置，请在 KDE 原生设置中修改。",
   "open_kde_display_settings": "打开 KDE 显示设置",
+  "kde_launch_failed_hint": "请从 KDE 系统设置打开「显示和监视器」，并确认已安装 KScreen。",
   "kde_launch_failed": "无法打开 KDE 显示设置",
   "kde_replication_source": "复制自",
   "kde_vrr_policy_label": "VRR 策略",
@@ -53,6 +54,7 @@
   "append_to": "在以下文件添加输出配置",
   "restore": "恢复",
   "keep": "保留并保存",
+  "retry_restore": "重试回退",
   "restore_failed_hint": "请刷新显示器列表，并在合成器的显示设置中核对当前布局后再试。",
   "status": {
     "restore_blocked": "Kanshi 已接管显示器，未恢复之前的布局",

@@ -27,7 +27,7 @@ class PersistenceTest(unittest.TestCase):
         self.after = {"DP-1": detected("DP-1", 60)}
         before, desired = snapshot(self.before), snapshot(self.after)
         persisted = {"DP-1": save_values(desired["DP-1"], before["DP-1"], self.before["DP-1"])}
-        self.pending = {"id": "test", "changed": ["DP-1"], "desired": desired, "persisted": persisted,
+        self.pending = {"id": "test", "changed": ["DP-1"], "desired": desired, "before": before, "persisted": persisted,
                         "approvals": [], "files": fingerprints(Config(self.root))}
         self.record = Mock()
 

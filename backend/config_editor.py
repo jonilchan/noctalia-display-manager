@@ -231,9 +231,9 @@ class Config:
 
 
 def settings(state):
-    if not state["enabled"]:
+    if state.get("enabled") is False:
         return {"off": "off"}
-    props = {"off": None}
+    props = {"off": None} if state.get("enabled") is True else {}
     if "mode" in state:
         props["mode"] = f'mode "{state["mode"]}"'
     if "scale" in state:
