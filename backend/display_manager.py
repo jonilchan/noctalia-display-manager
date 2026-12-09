@@ -16,7 +16,8 @@ from .config_editor import atomic, read
 from .interface import DisplayBackend, OutputManagerActive, OutputReader
 from .process import check_deadline, command, preview_deadline
 from .profiles import profile_request
-from .rollback_session import capture_endpoints, endpoint_paths, verify_endpoints
+from .rollback_session import (SessionReplaced, capture_endpoints, endpoint_paths, pinned_endpoints,
+                               verify_endpoints)
 from .state import eligible, identity, matches, rollback_layout, save_values, snapshot, target_states, validate_layout
 
 
@@ -144,7 +145,8 @@ class Session:
             self.recovery.unlink(missing_ok=True)
             self.finish(pending, "restore_failed", f"Could not restore the original compositor session: {exc}")
             return
-        return self.restore(pending, **options)
+        with pinned_endpoints(pending):
+            return self.restore(pending, **options)
 
     def pending(self):
         return json.loads(read(self.marker)) if self.marker.exists() else None
@@ -207,12 +209,14 @@ class Session:
                 live = read(path)
                 original = read(Path(change["backup"]))
                 if live == change["new"] and live != original:
+                    self.check_rollback_session(pending)
                     atomic(path, original, change["permissions"])
                 elif live != original:
                     failures.append(f"Preserved newer configuration: {path} changed after the plugin's write")
-            except OSError as exc:
+            except (OSError, ValueError) as exc:
                 failures.append(f"{path}: {exc}")
         try:
+            self.check_rollback_session(pending)
             self.backend.after_restore_files(pending)
             detected = self.detect()
             current = snapshot(detected)
@@ -246,6 +250,7 @@ class Session:
                 else:
                     failures.extend(self.backend.apply(target, current, affected, best_effort=True))
             restored = self.detect()
+            self.check_rollback_session(pending)
             active = snapshot(restored)
             if matches(wanted, active):
                 retryable = False
@@ -263,8 +268,12 @@ class Session:
                 if live in expected:
                     if prior != live:
                         self.backend.apply_window_mirror(prior, restored)
+                        self.check_rollback_session(pending)
                 else:
                     failures.append("Preserved a newer display duplication setup")
+        except SessionReplaced as exc:
+            retryable = False
+            failures.append(str(exc))
         except OutputManagerActive as exc:
             failures.append(str(exc))
             blocked = True
@@ -297,6 +306,8 @@ class Session:
             public_pending["remainingMs"] = remaining
             public_pending["remaining"] = math.ceil(remaining / 1000)
             public_pending["profile"] = pending.get("profile", False)
+            if coverage := pending.get("profileCoverage"):
+                public_pending["profileCoverage"] = coverage
             public_pending["duplicationChanged"] = pending.get("mirrorBefore") != pending.get("mirrorAfter")
             public_pending["duplication"] = pending.get("mirrorAfter")
             public_pending["outputSetChanged"] = any(
@@ -305,8 +316,9 @@ class Session:
             )
         persist = self.transaction_persistent(pending) if pending and "changed" in pending else None
         retry = None if pending else self.recovery_record()
+        retry_ms = math.floor((retry["retryUntil"] - time.monotonic()) * 1000) if retry else 0
         return {**output_view(self.backend, detected, persist=persist), "pending": public_pending,
-                "retryRestore": {"id": retry["id"]} if retry else None,
+                "retryRestore": {"id": retry["id"], "remainingMs": retry_ms} if retry_ms > 0 else None,
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
@@ -325,7 +337,8 @@ class Session:
                       'cli(rollback_directory=Path(__file__).resolve().parents[1])\n')
         return entry
 
-    def preview(self, edits, *, profile=False, duplication=None, mirror_action=False, draft_token=None) -> bool:
+    def preview(self, edits, *, profile=False, duplication=None, mirror_action=False,
+                draft_token=None, profile_coverage=None) -> bool:
         if self.pending():
             raise ValueError("A preview is already in progress")
         pinned = {"backend": self.backend.id, "endpoints": capture_endpoints(self.backend),
@@ -351,6 +364,8 @@ class Session:
                    "approvals": approvals, "persisted": persisted, "before": before, "desired": desired, "changed": list(changed),
                    "identities": {name: identity(output) for name, output in detected.items()},
                    "files": files, "profile": profile, "mirrorBefore": mirror_before, "mirrorAfter": mirror_after}
+        if profile and profile_coverage:
+            pending["profileCoverage"] = profile_coverage
         pending["rollback"] = pinned
         rollback_entry = self.stage_rollback()
         pending["deadline"] = time.monotonic() + 15
@@ -362,7 +377,7 @@ class Session:
                     "--timer-property=AccuracySec=100ms",
                     sys.executable, "-E", "-s", str(rollback_entry), "timeout", transaction)
             armed = True
-            with preview_deadline(pending["deadline"]):
+            with preview_deadline(pending["deadline"]), pinned_endpoints(pending):
                 self.check_rollback_session(pending)
                 check_deadline()
                 apply_preview = getattr(self.backend, "apply_preview", None)
@@ -375,6 +390,7 @@ class Session:
 
                     apply_preview(desired, before, changed, record_step)
                 observed = snapshot(self.detect())
+                self.check_rollback_session(pending)
                 check_deadline()
                 if not matches(desired, observed):
                     raise ValueError("The compositor did not apply the requested mode, scale or layout")
@@ -392,20 +408,22 @@ class Session:
         if pending["approvals"] and not approved:
             raise ValueError("Approve the listed configuration paths first")
         try:
-            detected = self.detect()
-            if ({name: identity(o) for name, o in detected.items()} != pending["identities"]
-                    or not matches(pending["desired"], snapshot(detected))):
-                raise ValueError("Outputs changed during preview")
-            self.check_rollback_session(pending)
-            saved = self.write_layout(pending) if pending["changed"] else None
-            if self.backend.mirror_mode == "window" and (
-                    pending.get("profile") or pending.get("mirrorBefore") != pending.get("mirrorAfter")):
-                pending["mirrorWriteStarted"] = True
-                self.record(pending)
-                self.backend.apply_window_mirror(pending.get("mirrorAfter"), self.detect())
-            if saved:
-                atomic(self.saved, json.dumps(saved))
-            self.finish(pending, "saved", keptForSession=not self.transaction_persistent(pending))
+            with pinned_endpoints(pending):
+                detected = self.detect()
+                if ({name: identity(o) for name, o in detected.items()} != pending["identities"]
+                        or not matches(pending["desired"], snapshot(detected))):
+                    raise ValueError("Outputs changed during preview")
+                self.check_rollback_session(pending)
+                saved = self.write_layout(pending) if pending["changed"] else None
+                if self.backend.mirror_mode == "window" and (
+                        pending.get("profile") or pending.get("mirrorBefore") != pending.get("mirrorAfter")):
+                    pending["mirrorWriteStarted"] = True
+                    self.record(pending)
+                    self.backend.apply_window_mirror(pending.get("mirrorAfter"), self.detect())
+                self.check_rollback_session(pending)
+                if saved:
+                    atomic(self.saved, json.dumps(saved))
+                self.finish(pending, "saved", keptForSession=not self.transaction_persistent(pending))
         except Exception:
             self.restore_owned(pending)
             raise
@@ -414,10 +432,25 @@ class Session:
 
     def write_layout(self, pending):
         def record(writes):
+            self.check_rollback_session(pending)
             pending["writes"] = writes
             self.record(pending)
 
         return self.backend.persist(pending, record)
+
+
+def read_profile_coverage(request):
+    coverage = request.get("profileCoverage", {})
+    if not isinstance(coverage, dict):
+        raise ValueError("Invalid display profile coverage")
+    result = {}
+    for key in ("missing", "unmatched"):
+        names = coverage.get(key, [])
+        if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+            raise ValueError("Invalid display profile coverage")
+        if names:
+            result[key] = sorted(set(names))
+    return result
 
 
 def main(action, raw=None):
@@ -462,7 +495,8 @@ def main(action, raw=None):
             if draft and not isinstance(token, str):
                 raise ValueError("The display draft is missing its layout token")
             try:
-                changed = session.preview(edits, profile=profile, duplication=duplication, draft_token=token)
+                changed = session.preview(edits, profile=profile, duplication=duplication, draft_token=token,
+                                          profile_coverage=read_profile_coverage(request) if profile else None)
             except StaleDraft:
                 return {**session.view(), "status": "draft_stale", "detail": ""}
             if not changed:

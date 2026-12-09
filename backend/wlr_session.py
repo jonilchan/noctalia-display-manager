@@ -7,6 +7,7 @@ import stat
 from .interface import MirrorMode, OutputManagerActive
 from .polling import PollingOutputReader
 from .process import command
+from .rollback_session import external_ipc
 from .state import geometry, identity, matches, mode_value, snapshot, validate_layout
 from .wlr_randr import arguments, normalize
 
@@ -45,7 +46,7 @@ class WlrSessionReader(PollingOutputReader):
         self.session_key = f"{self.id}:{socket}:{session_token}"
 
     def outputs(self):
-        return normalize(json.loads(command("wlr-randr", "--json")))
+        return normalize(json.loads(external_ipc(command, "wlr-randr", "--json")))
 
     def mirror_view(self, detected):
         return {"status": "idle", "available": False, "targets": []}
@@ -129,14 +130,14 @@ class WlrSessionBackend(WlrSessionReader):
         self.validate_targets(detected, changes)
         validate_layout({**actual, **wanted})
         argv = arguments(wanted, touched)
-        command("wlr-randr", "--dryrun", *argv)
+        external_ipc(command, "wlr-randr", "--dryrun", *argv)
         fresh = self.outputs()
         if kanshi_running():
             raise OutputManagerActive("Kanshi is managing the displays")
         if (socket != self.socket_identity() or {name: identity(output) for name, output in fresh.items()} != ids
                 or not matches(actual, snapshot(fresh))):
             raise ValueError(f"{self.label} display state changed after the dry run")
-        command("wlr-randr", *argv)
+        external_ipc(command, "wlr-randr", *argv)
         return []
 
     def config_matches(self, files):

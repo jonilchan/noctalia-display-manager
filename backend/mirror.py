@@ -10,6 +10,7 @@ import uuid
 
 from .config_editor import atomic, read
 from .state import eligible, validate_plan
+from .rollback_session import external_ipc
 
 
 def find_mirror():
@@ -118,8 +119,8 @@ class Mirror:
         self.save(state)
         try:
             for name, unit in units.items():
-                self.command(
-                    "systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}",
+                external_ipc(
+                    self.command, "systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}",
                     "--property=Type=exec", "--property=TimeoutStopSec=3s",
                     f"--setenv=WAYLAND_DISPLAY={os.environ['WAYLAND_DISPLAY']}",
                     f"--setenv=XDG_RUNTIME_DIR={os.environ['XDG_RUNTIME_DIR']}",

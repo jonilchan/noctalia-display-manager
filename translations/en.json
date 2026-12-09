@@ -49,6 +49,8 @@
   "rename_profile": "Rename",
   "delete_profile": "Delete",
   "reset": "Reset edits",
+  "profile_preview_missing": "Saved displays not found; skipped:",
+  "profile_preview_unmatched": "Other connected displays; profile does not apply:",
   "unmatched": "Unmatched displays:",
   "revert_in": "Restoring in",
   "append_to": "Add output blocks to",

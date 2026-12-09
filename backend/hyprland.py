@@ -11,6 +11,7 @@ import time
 
 from .config_editor import atomic, read
 from .process import SocketBudget, available_timeout, check_deadline, preview_active
+from .rollback_session import session_pinned, verify_connected
 from .state import validate_plan
 
 VERSION = "0.57.2"
@@ -38,9 +39,10 @@ def instance_path():
 
 def ipc(path, request):
     with socket.socket(socket.AF_UNIX) as connection:
-        if preview_active():
+        if preview_active() or session_pinned():
             budget = SocketBudget(connection, 4)
             budget.connect(str(path))
+            verify_connected(connection, path)
             budget.sendall(request.encode())
             return budget.read_all().decode().strip()
         connection.settimeout(4)

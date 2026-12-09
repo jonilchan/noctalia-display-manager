@@ -7,10 +7,11 @@ local view = {}
 local busy, refreshNeeded = nil, false
 local queuedAction, reviewId = nil, nil
 local expiresMs, identifyUntil = nil, nil
+local retryId, retryDeadline
 local mirrorRefreshAt = 0
 local lastRestoreNotice
 local profiles = {}
-local profileName = nil
+local profileName, profileCoverage
 local savedProfile = nil
 local mismatch = ""
 local profileTopology, profileLayout = nil, nil
@@ -62,6 +63,17 @@ local function replaceView(fresh, keptProfile)
   end
   local previous = view.pending
   local pending = fresh.pending
+  local retry = fresh.retryRestore
+  if retry and retry.id and type(retry.remainingMs) == "number" then
+    local now = noctalia.nowMs()
+    local deadline = now + retry.remainingMs
+    if retry.id == retryId then deadline = math.min(deadline, retryDeadline) end
+    retryId, retryDeadline, retry.uiDeadlineMs = retry.id, deadline, deadline
+    if deadline <= now then fresh.retryRestore = nil end
+  else
+    fresh.retryRestore = nil
+  end
+  if pending and pending.profile and not pending.profileCoverage and profileCoverage then pending.profileCoverage = profileCoverage end
   expiresMs = nil
   if pending then
     expiresMs = noctalia.nowMs() + (pending.remainingMs or pending.remaining * 1000)
@@ -168,6 +180,10 @@ local function drain()
   end
 end
 run = function(action, payload)
+  if action == "retry-restore" then
+    local retry = view.retryRestore
+    if not retry or not payload or payload.id ~= retry.id or noctalia.nowMs() >= retry.uiDeadlineMs then return end
+  end
   if action ~= "view" and (view.capabilities or {}).edit == false then return end
   if busy then
     if action == "view" then
@@ -211,7 +227,7 @@ run = function(action, payload)
         table.sort(changed)
         if #changed > 0 then mismatch = table.concat(changed, ", ") end
       end
-      if not view.pending then profileName = nil end
+      if not view.pending then profileName, profileCoverage = nil, nil end
     else
       view.status = "error"
       view.detail = result.stderr or ""
@@ -273,9 +289,9 @@ local function identify()
 end
 
 local function useProfile(which, internal)
-  if (view.capabilities or {}).edit == false then return end
+  if (view.capabilities or {}).edit == false or queuedAction then return end
   local detected, current = view.detected or {}, view.current or {}
-  local edits, missing = {}, {}
+  local edits, missing, unmatched = {}, {}, {}
   local duplication = false
   if which == "internal" or which == "external" or which == "extend" then
     if (view.capabilities or {}).outputToggle == false then return end
@@ -333,7 +349,7 @@ local function useProfile(which, internal)
         table.insert(missing, entry.connector)
       end
     end
-    for name in pairs(detected) do if not used[name] then table.insert(missing, name) end end
+    for name in pairs(detected) do if not used[name] then table.insert(unmatched, name) end end
     if profile.duplication then
       local source = resolved[profile.duplication.source]
       local targets, unavailable = {}, {}
@@ -351,8 +367,16 @@ local function useProfile(which, internal)
     end
   end
   profileName = which
-  mismatch = table.concat(missing, ", ")
-  run("preview-profile", { edits = edits, duplication = duplication })
+  table.sort(missing)
+  table.sort(unmatched)
+  profileCoverage = (#missing > 0 or #unmatched > 0) and {
+    missing = #missing > 0 and missing or nil,
+    unmatched = #unmatched > 0 and unmatched or nil,
+  } or nil
+  local all = table.clone(missing)
+  for _, name in ipairs(unmatched) do table.insert(all, name) end
+  mismatch = table.concat(all, ", ")
+  run("preview-profile", { edits = edits, duplication = duplication, profileCoverage = profileCoverage })
 end
 
 local function writeProfiles(request)
@@ -424,7 +448,7 @@ noctalia.state.watch("displayCommand", function(request)
     run(request.action, request.payload)
   elseif request.action == "preview" or request.action == "preview-draft" or request.action == "view"
       or request.action == "keep" or request.action == "restore" or request.action == "retry-restore" then
-    if request.action == "preview" or request.action == "preview-draft" then profileName = nil; mismatch = "" end
+    if request.action == "preview" or request.action == "preview-draft" then profileName, profileCoverage = nil, nil; mismatch = "" end
     run(request.action, request.payload)
   end
 end)
@@ -443,6 +467,10 @@ end
 
 function update()
   local now = noctalia.nowMs()
+  if view.retryRestore and now >= view.retryRestore.uiDeadlineMs then
+    view.retryRestore = nil
+    publish()
+  end
   if view.mirror and view.mirror.status == "running" and now >= mirrorRefreshAt and not busy then
     mirrorRefreshAt = now + 2000
     run("view")

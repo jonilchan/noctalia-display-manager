@@ -8,6 +8,7 @@ import subprocess
 
 from .interface import MirrorMode
 from .process import command
+from .rollback_session import external_ipc
 from .state import TRANSFORMS, identity, matches, mode_value, snapshot, validate_layout
 
 
@@ -129,7 +130,7 @@ class SwayBackend:
         pass
 
     def ipc(self, operation, *args):
-        return json.loads(command(self.ipc_client, "-s", self.socket_path, "-r", "-t", operation, "--", *args))
+        return json.loads(external_ipc(command, self.ipc_client, "-s", self.socket_path, "-r", "-t", operation, "--", *args))
 
     def outputs(self):
         return normalize(self.ipc("get_outputs"))

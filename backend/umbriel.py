@@ -9,6 +9,7 @@ import stat
 
 from .interface import MirrorMode
 from .process import SocketBudget, preview_active
+from .rollback_session import session_pinned, verify_connected
 from .state import TRANSFORMS
 
 
@@ -109,9 +110,10 @@ class UmbrielBackend:
     def request(self, payload, *, timeout=5):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             request = json.dumps(payload).encode() + b"\n"
-            if preview_active():
+            if preview_active() or session_pinned():
                 budget = SocketBudget(connection, timeout)
                 budget.connect(self.session_key)
+                verify_connected(connection, self.session_key)
                 budget.sendall(request)
                 # Preview IPC requests consume a single reply; the event
                 # subscription uses the regular buffered stream below.

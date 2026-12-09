@@ -55,6 +55,21 @@ render = function(now)
     table.insert(children, ui.label({ text = tr("mirror_after_keep"), fontWeight = "semibold" }))
     table.insert(children, ui.label({ text = detail, color = "on_surface_variant", maxLines = 3 }))
   end
+  local coverage = pending.profileCoverage
+  if coverage then
+    for _, kind in ipairs({ "missing", "unmatched" }) do
+      local displays = coverage[kind] or {}
+      if #displays > 0 then
+        local shown = {}
+        for index = 1, math.min(#displays, 6) do table.insert(shown, displays[index]) end
+        local names = table.concat(shown, ", ")
+        if #displays > #shown then names ..= " (+" .. tostring(#displays - #shown) .. ")" end
+        table.insert(children, ui.label({ text = tr("profile_preview_" .. kind),
+          fontWeight = "semibold", maxLines = 2 }))
+        table.insert(children, ui.label({ text = names, color = "on_surface_variant", maxLines = 3 }))
+      end
+    end
+  end
   if #paths > 0 then
     table.insert(children, ui.label({ text = tr("append_to"), fontWeight = "semibold" }))
     table.insert(children, ui.label({ text = table.concat(paths, "\n"), maxLines = 4, color = "on_surface_variant" }))

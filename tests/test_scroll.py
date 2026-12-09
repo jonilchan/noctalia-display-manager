@@ -104,6 +104,7 @@ class ScrollAdapterTest(unittest.TestCase):
                   patch("backend.display_manager.capture_endpoints",
                         side_effect=lambda adapter: {name: [1, 2, 3, 4] for name in endpoint_paths(adapter)}),
                   patch("backend.display_manager.verify_endpoints"),
+                  patch("backend.rollback_session.verify_endpoints"),
                   patch("backend.display_manager.command") as timer,
                   patch.object(Session, "stop_timer")):
                 self.assertNotEqual(Session().path, Session(SwayBackend(SCROLL_SOCKET)).path)

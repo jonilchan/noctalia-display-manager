@@ -854,10 +854,12 @@ render = function()
       table.insert(messages, muted(view.detail))
     end
     if recoveryNeeded then
-      if view.retryRestore and not pending then
-        local recovery = view.retryRestore.id
+      local retry = view.retryRestore
+      if retry and not pending and type(retry.uiDeadlineMs) == "number" and noctalia.nowMs() < retry.uiDeadlineMs then
         table.insert(messages, button(tr("retry_restore"), function()
-          send("retry-restore", { payload = { id = recovery } })
+          if view.retryRestore and view.retryRestore.id == retry.id and noctalia.nowMs() < retry.uiDeadlineMs then
+            send("retry-restore", { payload = { id = retry.id } })
+          end
         end, not busy, true))
       end
       table.insert(messages, muted(tr("restore_failed_hint")))
