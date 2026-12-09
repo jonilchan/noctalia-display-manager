@@ -95,15 +95,21 @@ def session(peer, model):
 def serve(directory):
     model = directory / "layout.json"
     sock = directory / "layout.sock"
+    keepalive = directory / "keepalive"
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
             listener.bind(os.fspath(sock))
             listener.listen(1)
-            listener.settimeout(8)
+            listener.settimeout(2)
             while model.exists():
                 try:
                     peer, _ = listener.accept()
                 except TimeoutError:
+                    try:
+                        if time.time() - keepalive.stat().st_mtime < 8:
+                            continue
+                    except FileNotFoundError:
+                        pass
                     break
                 with peer:
                     try:
@@ -111,7 +117,7 @@ def serve(directory):
                     except (OSError, ValueError):
                         continue
     finally:
-        for filename in (sock, model, directory / "layout.next"):
+        for filename in (sock, model, keepalive, directory / "layout.next"):
             filename.unlink(missing_ok=True)
         try:
             directory.rmdir()

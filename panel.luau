@@ -276,6 +276,7 @@ local function closeCanvas()
   if canvasDir then
     noctalia.removeFile(canvasDir .. "/layout.json")
     if not canvasStarted then
+      noctalia.removeFile(canvasDir .. "/keepalive")
       -- The startup helper also owns cleanup of any directory it has been given.
       noctalia.runAsync({ "rmdir", canvasDir })
     end
@@ -408,20 +409,22 @@ local function diagram(names)
   local items = arrangementItems(names)
   if #items == 0 then return staticDiagram(names) end
   startCanvas()
-  if not canvasDir or canvasError then
-    local fallback = { staticDiagram(names) }
-    if canvasError then table.insert(fallback, muted(tr("canvas_unavailable"))) end
-    return ui.column({ gap = 6 }, fallback)
+  local function unavailable()
+    return ui.column({ gap = 6 }, { staticDiagram(names), muted(tr("canvas_unavailable")) })
   end
+  if canvasError then return unavailable() end
+  local placeholder = ui.column({ align = "center" }, {
+    ui.box({ width = width, height = height, radius = 12, fill = "surface_container" }),
+  })
+  if not canvasDir then return placeholder end
   if not dragging then
     canvasMap = mapLayout(items)
-    if not writeCanvas(canvasMap) then
-      return ui.column({ gap = 6 }, { staticDiagram(names), muted(tr("canvas_unavailable")) })
-    end
+    if not writeCanvas(canvasMap) then return unavailable() end
   end
   if not canvasStarted then
     local directory = canvasDir
     local helper = noctalia.pluginDir() .. "/canvas.py"
+    noctalia.writeFile(directory .. "/keepalive", "")
     canvasStarted = noctalia.runAsync({ "python3", helper, directory }) and
       noctalia.runAsync({ "python3", helper, "--wait", directory }, function(result)
         if not opened or canvasDir ~= directory then return end
@@ -429,9 +432,12 @@ local function diagram(names)
         canvasError = not canvasReady
         render()
       end, 3500)
-    if not canvasStarted then canvasError = true end
+    if not canvasStarted then
+      canvasError = true
+      return unavailable()
+    end
   end
-  if not canvasReady then return staticDiagram(names) end
+  if not canvasReady then return placeholder end
   return ui.column({ align = "center" }, {
     ui.pixelStream({ key = "display-layout", path = canvasDir .. "/layout.sock",
       width = width, height = height, radius = 12, onPointerDown = pointerDown,
@@ -499,7 +505,7 @@ local function arrangementPage(name, names)
   local enabled = if fields.enabled == nil then old.enabled else fields.enabled
   local arrangement = { diagram(names) }
   if #names > 1 and not canvasError then table.insert(arrangement, muted(tr("drag_hint"))) end
-  local children = { ui.column({ gap = 5 }, arrangement) }
+  local children = { ui.column({ key = "arrangement-canvas", gap = 5 }, arrangement) }
   if #names > 1 then table.insert(children, displaySelector(name, names)) end
   if enabled then
     local pos = row({ label("X"), input("x", fields.x or positionX(old), function(value) edit(name, "x", value); render() end, 84),
@@ -628,6 +634,8 @@ render = function()
   if not selected or not (view.detected or {})[selected] then selected = names[1] end
   local pending = view.pending
   local busy = view.status == "applying"
+  local arrangement = not pending and selected and arrangementPage(selected, names) or {}
+  local showArrangement = tab == "arrangement" and not pending and not busy and selected ~= nil
   local children = {}
   if pending then
     table.insert(children, section(tr("arrangement"), diagram(names)))
@@ -650,7 +658,7 @@ render = function()
   elseif tab == "displays" then
     children = settingsPage(selected, names)
   else
-    children = arrangementPage(selected, names)
+    children = arrangement
   end
   local status = localError or view.status
   if status and status ~= "ready" and status ~= "preview" and status ~= "applying" then
@@ -680,14 +688,17 @@ render = function()
       table.insert(tabs, ui.button({ text = tr(name), flexGrow = 1, controlSize = "sm",
         variant = tab == name and "secondary" or "ghost", selected = tab == name,
         enabled = not busy, onClick = function()
-          if tab == "arrangement" and name ~= "arrangement" then closeCanvas() end
           tab, localError = name, nil; render()
         end }))
     end
     table.insert(layout, row(tabs))
   end
-  local bodyHeight = pending and 375 or (tab == "arrangement" and 400 or 340)
-  table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11, height = bodyHeight }, children))
+  -- Retain the pixel stream so switching tabs preserves its current frame and connection.
+  table.insert(layout, ui.scroll({ key = "arrangement-view", visible = showArrangement, gap = 11, height = 400 }, arrangement))
+  if not showArrangement then
+    table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11,
+      height = pending and 375 or 340 }, children))
+  end
   if not pending and tab ~= "profiles" and #names > 0 then
     local changed = next(draft) ~= nil
     local actions = { ui.spacer({ flexGrow = 1 }) }
@@ -721,13 +732,23 @@ end)
 
 function onOpen(context)
   opened = true
+  local current = noctalia.state.get("displayView")
+  if type(current) == "table" then view = current end
+  panel.setWantsSecondTicks(true)
   tab = if context == "displays" or context == "profiles" then context else "arrangement"
   render()
   send("view")
 end
 
+function update()
+  if opened and canvasDir and canvasStarted and not canvasError then
+    noctalia.writeFile(canvasDir .. "/keepalive", "")
+  end
+end
+
 function onClose()
   opened = false
+  panel.setWantsSecondTicks(false)
   closeCanvas()
   draft = {}
   revision += 1
