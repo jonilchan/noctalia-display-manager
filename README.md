@@ -26,6 +26,12 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
 
+### Use Labwc displays
+
+Start Noctalia inside Labwc with `wlr-randr` 0.5 or newer installed. Outputs are read-only by default and refresh when a five-second poll detects a change. With `NOCTALIA_LABWC_EDIT=1` in Noctalia's environment, the plugin tests the whole layout before applying it and uses the same 15-second preview/rollback. Confirming keeps the layout only for the running session. No `rc.xml` or Kanshi file is edited.
+
+Pause Kanshi before enabling display changes. The plugin refuses to write while it sees a same-user Kanshi process rather than trying to take over. This adapter does not expose DPMS, VRR editing, custom modes, or duplication.
+
 ### Use Sway or Scroll displays
 
 Run Noctalia inside Sway with `swaymsg`, or inside Scroll with `scrollmsg`. The adapter uses `SWAYSOCK` or `SCROLLSOCK` respectively and previews advertised modes, scale, rotation, position, and VRR on supported outputs. Scroll’s standard socket advertised through `SWAYSOCK` also works; profiles and rollback state are separate. It uses the same 15-second timeout and per-compositor profiles. **Keep for this session** does not modify or reload either compositor’s config. After a session restarts, a saved profile can be reapplied from the panel.
