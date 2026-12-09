@@ -44,6 +44,12 @@ def geometry(state, modes):
                  height=math.floor(height / state["scale"] + .5))
 
 
+def geometry_size(mode, scale, transform):
+    key = mode_value(mode)
+    state = {"mode": key, "scale": scale, "transform": transform}
+    geometry(state, {key: (mode["width"], mode["height"])})
+    return {field: state[field] for field in ("width", "height")}
+
 def validate_layout(states):
     active = [(name, state) for name, state in states.items() if state["enabled"] and not state.get("mirror")]
     if not active:

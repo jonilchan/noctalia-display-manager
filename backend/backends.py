@@ -5,6 +5,7 @@ from .dwl import DwlBackend, DwlReader, dwl_session
 from .hyprland import instance_path
 from .hyprland_adapter import HyprlandBackend
 from .interface import DisplayBackend, OutputReader
+from .kde import KdeReader, kde_session
 from .labwc import LabwcBackend, LabwcReader, labwc_session
 from .mango import MangoBackend, MangoReader, mango_session
 from .niri import NiriBackend
@@ -15,6 +16,8 @@ from .umbriel_write import UmbrielWritableBackend, writable_session
 
 
 def select_backend() -> DisplayBackend | OutputReader:
+    if socket := kde_session():
+        return KdeReader(socket)
     if socket := dwl_session():
         backend = DwlBackend if os.environ.get("NOCTALIA_DWL_EDIT") == "1" else DwlReader
         return backend(socket, "local")
@@ -34,4 +37,4 @@ def select_backend() -> DisplayBackend | OutputReader:
         return LabwcBackend(*session) if os.environ.get("NOCTALIA_LABWC_EDIT") == "1" else LabwcReader(*session)
     if socket := os.environ.get("NIRI_SOCKET"):
         return NiriBackend(socket)
-    raise ValueError("Run Noctalia in a supported Niri, Hyprland, Umbriel, Sway, Scroll, Labwc, Mango or dwl session")
+    raise ValueError("Run Noctalia in a supported Niri, Hyprland, Umbriel, Sway, Scroll, Labwc, Mango, dwl or KDE Wayland session")

@@ -44,6 +44,10 @@ Start Noctalia inside dwl with `wlr-randr` 0.5 or newer. The session must identi
 
 Inventory is read-only unless `NOCTALIA_DWL_EDIT=1`. With editing enabled you can preview mode, refresh rate, scale, rotation, and position for already-active displays. Wake or enable every connected display first: the stock output apply can reset sleep bookkeeping even for other heads. Confirmation applies only to the session and leaves `config.h` untouched. Output on/off, DPMS, mirroring, VRR edits and custom modes are not exposed.
 
+### Use KDE Plasma Wayland
+
+Start Noctalia inside a Plasma 6 Wayland session with `kscreen-doctor` available. The plugin reads connected outputs, advertised modes, configured VRR policy and existing display duplication. Use **Open KDE Display Settings** when `kcmshell6` and the KScreen settings module are installed. The plugin does not edit KDE output settings: KWin saves an accepted layout as part of applying it, so the plugin cannot provide its own no-write preview for this route. KDE on X11 is not selected.
+
 ### Use Sway or Scroll displays
 
 Run Noctalia inside Sway with `swaymsg`, or inside Scroll with `scrollmsg`. The adapter uses `SWAYSOCK` or `SCROLLSOCK` respectively and previews advertised modes, scale, rotation, position, and VRR on supported outputs. Scroll’s standard socket advertised through `SWAYSOCK` also works; profiles and rollback state are separate. It uses the same 15-second timeout and per-compositor profiles. **Keep for this session** does not modify or reload either compositor’s config. After a session restarts, a saved profile can be reapplied from the panel.

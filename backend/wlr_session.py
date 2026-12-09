@@ -3,15 +3,12 @@ import json
 import os
 from pathlib import Path
 import stat
-import time
 
 from .interface import MirrorMode
+from .polling import PollingOutputReader
 from .process import command
 from .state import geometry, identity, matches, mode_value, snapshot, validate_layout
 from .wlr_randr import arguments, normalize
-
-
-POLL_SECONDS = 5
 
 
 def owned_socket_identity(path, label):
@@ -36,7 +33,7 @@ def kanshi_running():
     return False
 
 
-class WlrSessionReader:
+class WlrSessionReader(PollingOutputReader):
     id = "wlroots"
     label = "Wayland"
     can_edit = False
@@ -49,15 +46,6 @@ class WlrSessionReader:
 
     def outputs(self):
         return normalize(json.loads(command("wlr-randr", "--json")))
-
-    def events(self):
-        previous = None
-        while True:
-            inventory = self.outputs()
-            if inventory != previous:
-                print("outputs", flush=True)
-                previous = inventory
-            time.sleep(POLL_SECONDS)
 
     def mirror_view(self, detected):
         return {"status": "idle", "available": False, "targets": []}

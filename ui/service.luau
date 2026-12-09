@@ -314,6 +314,13 @@ noctalia.state.watch("displayCommand", function(request)
   if type(request) ~= "table" then return end
   if request.action == "identify" then
     identify()
+  elseif request.action == "nativeDisplaySettings" then
+    local capabilities = view.capabilities or {}
+    if capabilities.nativeSettings == "kde" and capabilities.nativeSettingsAvailable then
+      if not noctalia.runAsync({ "kcmshell6", "kcm_kscreen" }) then
+        noctalia.notifyError(noctalia.tr("kde_launch_failed"), noctalia.tr("open_kde_display_settings"))
+      end
+    end
   elseif request.action == "profile" then
     if (not busy or busy == "view") and not view.pending then useProfile(request.name, request.internal) end
   elseif request.action == "saveProfile" or request.action == "renameProfile" or request.action == "deleteProfile" then

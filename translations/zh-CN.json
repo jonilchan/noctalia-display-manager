@@ -1,4 +1,10 @@
 {
+  "kde_read_only_detail": "KDE 会同时应用和保存显示设置，请在 KDE 原生设置中修改。",
+  "open_kde_display_settings": "打开 KDE 显示设置",
+  "kde_launch_failed": "无法打开 KDE 显示设置",
+  "kde_replication_source": "复制自",
+  "kde_vrr_policy_label": "VRR 策略",
+  "kde_vrr_policy": {"never": "关闭", "always": "始终", "automatic": "自动"},
   "no_saved_profiles": "还没有已保存的显示方案。",
   "vrr_policy": {"disabled": "关闭", "always": "始终开启", "fullscreen": "当前工作区全屏时开启", "fullscreen_any": "任一工作区全屏时开启"},
   "vrr_active": "当前显示器已启用可变刷新。",

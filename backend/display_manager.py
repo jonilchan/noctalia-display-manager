@@ -19,6 +19,7 @@ from .state import eligible, identity, matches, save_values, snapshot, target_st
 
 
 def output_view(backend: OutputReader, detected):
+    native_settings = getattr(backend, "native_settings", None)
     return {"detected": detected, "current": snapshot(detected),
             "compositor": backend.id, "mirror": backend.mirror_view(detected),
             "capabilities": {"edit": backend.can_edit, "mirrorMode": backend.mirror_mode,
@@ -26,7 +27,10 @@ def output_view(backend: OutputReader, detected):
                              "vrrEdit": getattr(backend, "can_edit_vrr", backend.can_edit),
                              "vrrPolicies": getattr(backend, "vrr_policies", ()),
                              **({"outputToggle": False} if not getattr(backend, "can_toggle_outputs", True)
-                                else {})},
+                                else {}),
+                             **({"nativeSettings": native_settings,
+                                  "nativeSettingsAvailable": backend.native_settings_available}
+                                if native_settings else {})},
             "profileFile": backend.profile_file}
 
 
