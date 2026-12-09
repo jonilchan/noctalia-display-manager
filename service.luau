@@ -58,7 +58,7 @@ local function publish()
     reviewId = nil
     noctalia.layer.hide("confirm")
     local message = noctalia.tr("status." .. view.status)
-    if view.status == "saved" or view.status == "restored" then
+    if view.status == "restored" then
       noctalia.notify(message)
     elseif view.status == "error" or view.status == "interrupted" or view.status == "restore_failed" then
       noctalia.notifyError(message, view.detail)
@@ -146,6 +146,9 @@ run = function(action, payload)
     end
     view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
     publish()
+    if action == "keep" and view.status == "saved" then
+      noctalia.notify(noctalia.tr("status.saved"))
+    end
     drain()
   end, 25000)
   if not started then

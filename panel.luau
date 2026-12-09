@@ -735,7 +735,7 @@ render = function()
     children = arrangement
   end
   local status = localError or view.status
-  if status and status ~= "ready" and status ~= "preview" and status ~= "applying"
+  if status and status ~= "ready" and status ~= "preview" and status ~= "applying" and status ~= "saved"
       and (tab ~= "mirror" or status == "error") then
     local messages = { label(tr("status." .. status)) }
     if view.detail and view.detail ~= "" then table.insert(messages, muted(view.detail)) end
