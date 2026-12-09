@@ -1,0 +1,151 @@
+"""Normalized output and layout model shared by all compositors."""
+import math
+
+
+TRANSFORMS = dict(zip(
+    ("Normal", "_90", "_180", "_270", "Flipped", "Flipped90", "Flipped180", "Flipped270"),
+    ("normal", "90", "180", "270", "flipped", "flipped-90", "flipped-180", "flipped-270"),
+))
+
+
+def mode_value(mode):
+    rate = mode["refresh_rate"]
+    return f'{mode["width"]}x{mode["height"]}@{rate // 1000}.{rate % 1000:03}'
+
+
+def snapshot(detected):
+    result = {}
+    for name, output in detected.items():
+        logical = output.get("logical")
+        index = output.get("current_mode")
+        if logical is None or index is None:
+            result[name] = {"enabled": False}
+            continue
+        state = {"enabled": True, "mode": mode_value(output["modes"][index]),
+                 **{key: logical[key] for key in ("x", "y", "scale", "width", "height")}}
+        transform = TRANSFORMS.get(logical.get("transform"))
+        if transform:
+            state["transform"] = transform
+        if output.get("vrr_supported"):
+            state["vrr"] = output.get("vrr_enabled", False)
+        if "mirror" in output:
+            state["mirror"] = output["mirror"]
+        result[name] = state
+    return result
+
+
+def geometry(state, modes):
+    width, height = modes[state["mode"]]
+    if state.get("transform") in {"90", "270", "flipped-90", "flipped-270"}:
+        width, height = height, width
+    state.update(width=math.floor(width / state["scale"] + .5),
+                 height=math.floor(height / state["scale"] + .5))
+
+
+def validate_layout(states):
+    active = [(name, state) for name, state in states.items() if state["enabled"] and not state.get("mirror")]
+    if not active:
+        raise ValueError("Keep at least one display enabled")
+    for index, (name, a) in enumerate(active):
+        if any(not -(2**31) <= a[k] < 2**31 for k in ("x", "y")):
+            raise ValueError(f"Position out of range: {name}")
+        for other, b in active[index+1:]:
+            if (a["x"] < b["x"] + b["width"] and b["x"] < a["x"] + a["width"]
+                    and a["y"] < b["y"] + b["height"] and b["y"] < a["y"] + a["height"]):
+                raise ValueError(f"Displays overlap: {name}, {other}")
+
+
+def target_states(detected, edits, *, check_layout=True):
+    if not isinstance(edits, dict) or not edits or any(not isinstance(edit, dict) for edit in edits.values()):
+        raise ValueError("Select at least one matching display")
+    before = snapshot(detected)
+    desired = {name: dict(state) for name, state in before.items()}
+    for name, edit in edits.items():
+        if name not in detected:
+            raise ValueError(f"Display disconnected: {name}")
+        if set(edit) - {"enabled", "mode", "scale", "x", "y", "transform", "vrr"}:
+            raise ValueError(f"Unsupported display setting for {name}")
+        if type(edit.get("enabled", True)) is not bool:
+            raise ValueError("Invalid enabled value")
+        old = before[name]
+        if old["enabled"] and "transform" not in old:
+            raise ValueError(f"Cannot safely change the existing mode or transform of {name}")
+        if not edit.get("enabled", True):
+            if detected[name].get("is_custom_mode"):
+                raise ValueError(f"Cannot safely restore the custom mode of {name} after disabling it")
+            desired[name] = {"enabled": False}
+            continue
+        modes = detected[name]["modes"]
+        preferred = next((mode for mode in modes if mode["is_preferred"]), modes[0] if modes else None)
+        if not preferred:
+            raise ValueError(f"No available modes: {name}")
+        lookup = {mode_value(mode): (mode["width"], mode["height"]) for mode in modes}
+        right = max((item["x"] + item["width"] for item in before.values() if item["enabled"]), default=0)
+        state = {"enabled": True, "mode": old.get("mode", mode_value(preferred)), "scale": 1,
+                 "x": right, "y": 0, "transform": "normal", **old, **edit}
+        if state["mode"] not in lookup:
+            raise ValueError(f"Invalid mode for {name}")
+        if type(state["scale"]) not in (int, float) or not 0 < state["scale"] <= 10:
+            raise ValueError(f"Invalid scale for {name}")
+        if any(type(state[key]) is not int for key in ("x", "y")):
+            raise ValueError(f"Coordinates must be integers: {name}")
+        if any(not -(2**31) <= state[key] < 2**31 for key in ("x", "y")):
+            raise ValueError(f"Position out of range: {name}")
+        if state["transform"] not in TRANSFORMS.values():
+            raise ValueError(f"Unknown transform for {name}")
+        if "vrr" in edit and (type(edit["vrr"]) is not bool or not detected[name].get("vrr_supported")):
+            raise ValueError(f"VRR unavailable for {name}")
+        if detected[name].get("is_custom_mode") and state["mode"] != old.get("mode"):
+            raise ValueError(f"Cannot replace a custom mode safely: {name}")
+        try:
+            geometry(state, lookup)
+        except OverflowError as exc:
+            raise ValueError(f"Scale is too small for {name}") from exc
+        desired[name] = state
+    if check_layout:
+        validate_layout(desired)
+    return before, desired
+
+
+def save_values(state, before, detected):
+    result = dict(state)
+    if detected.get("is_custom_mode"):
+        result.pop("mode", None)
+    if state.get("vrr") == before.get("vrr"):
+        result.pop("vrr", None)
+    return result
+
+
+def identity(output):
+    return [output.get(key) for key in ("name", "make", "model", "serial")]
+
+
+def matches(expected, actual):
+    return all(name in actual and all(
+        abs(actual[name].get(key, 0) - value) < 0.001 if key == "scale"
+        else actual[name].get(key) == value
+        for key, value in state.items() if key not in ("width", "height")
+        and not (state.get("mirror") and key in ("x", "y")))
+        for name, state in expected.items())
+
+
+def eligible(plan, active):
+    if not plan or plan["source"] not in active:
+        return None
+    targets = [name for name in plan["targets"] if name in active]
+    return {"source": plan["source"], "targets": targets} if targets else None
+
+
+def validate_plan(plan, active):
+    if not isinstance(plan, dict):
+        raise ValueError("Invalid duplication group")
+    source, targets = plan.get("source"), plan.get("targets")
+    if not isinstance(source, str) or not isinstance(targets, list) or not targets:
+        raise ValueError("Select a source and at least one target display")
+    if any(not isinstance(name, str) for name in targets):
+        raise ValueError("Invalid duplication target")
+    if source in targets or len(targets) != len(set(targets)):
+        raise ValueError("Source and target displays must be distinct")
+    if not {source, *targets} <= active:
+        raise ValueError("Every display in the duplication group must be enabled")
+    return {"source": source, "targets": sorted(targets)}

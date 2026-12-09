@@ -650,6 +650,9 @@ local function profiles(names)
 end
 
 local function mirrorPage(names)
+  if (view.capabilities or {}).mirrorMode == "none" then
+    return section(tr("mirror"), card({ muted(tr("mirror_unsupported")) }))
+  end
   local info = view.mirror or {}
   local children = { muted(tr(info.native and "mirror_native_hint" or "mirror_window_hint")) }
   if info.status == "running" then

@@ -81,6 +81,7 @@
   "mirror_start": "开始复制",
   "mirror_stop": "停止复制",
   "mirror_running": "正在复制",
+  "mirror_unsupported": "当前合成器不支持复制显示器。",
   "mirror_missing": "安装 wl-mirror 后即可复制显示器。",
   "mirror_needs_two": "请先在显示设置中启用两台显示器。",
   "mirror_ended": "复制窗口已关闭。",

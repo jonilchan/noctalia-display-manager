@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from backend.display_manager import matches, snapshot, target_states, validate_layout
+from backend.state import matches, snapshot, target_states, validate_layout
 from backend.hyprland import Hyprland, normalize, render
 
 

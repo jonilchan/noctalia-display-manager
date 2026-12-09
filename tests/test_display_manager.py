@@ -6,7 +6,9 @@ import unittest
 from unittest.mock import patch
 
 from backend.config_editor import Config, read
-from backend.display_manager import Session, apply_states, mode_value, snapshot, target_states, validate_layout
+from backend.display_manager import Session
+from backend.niri import apply_states
+from backend.state import mode_value, snapshot, target_states, validate_layout
 
 
 def detected(name, x=0):
@@ -40,7 +42,7 @@ class LayoutTest(unittest.TestCase):
     def test_position_swap_uses_parking(self):
         before = snapshot({"DP-1": detected("DP-1"), "DP-2": detected("DP-2", 1920)})
         after = {"DP-1": {**before["DP-1"], "x": 1920}, "DP-2": {**before["DP-2"], "x": 0}}
-        with patch("backend.display_manager.output_command") as command:
+        with patch("backend.niri.output_command") as command:
             apply_states(after, before, list(after))
         calls = [call.args for call in command.call_args_list]
         self.assertGreater(calls[0][4], 3840)
@@ -50,7 +52,7 @@ class LayoutTest(unittest.TestCase):
     def test_rollback_attempts_remaining_outputs_after_failure(self):
         before = snapshot({"DP-1": detected("DP-1"), "DP-2": detected("DP-2", 1920)})
         after = {name: {**state, "scale": 1.5} for name, state in before.items()}
-        with patch("backend.display_manager.output_command", side_effect=[ValueError("failed"), None]) as command:
+        with patch("backend.niri.output_command", side_effect=[ValueError("failed"), None]) as command:
             errors = apply_states(after, before, list(after), best_effort=True)
         self.assertEqual(len(errors), 1)
         self.assertEqual(command.call_count, 2)
@@ -127,8 +129,8 @@ class TransactionTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as runtime,
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"}),
-            patch("backend.display_manager.outputs", return_value=hardware),
-            patch("backend.display_manager.Config") as config,
+            patch("backend.niri.outputs", return_value=hardware),
+            patch("backend.niri.Config") as config,
             patch("backend.display_manager.command") as command,
         ):
             from backend.display_manager import main
@@ -143,7 +145,7 @@ class TransactionTest(unittest.TestCase):
     def test_preview_exposes_subsecond_time_for_confirmation_progress(self):
         with tempfile.TemporaryDirectory() as runtime, patch.dict("os.environ", {
             "XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"
-        }), patch("backend.display_manager.outputs", return_value={}):
+        }), patch("backend.niri.outputs", return_value={}):
             session = Session()
             session.record({"id": "test", "deadline": 3.875, "approvals": [], "before": {}, "desired": {}})
             with patch("backend.display_manager.time.monotonic", return_value=3.25):
@@ -158,7 +160,7 @@ class TransactionTest(unittest.TestCase):
         before = snapshot(hardware)
         with tempfile.TemporaryDirectory() as runtime, patch.dict("os.environ", {
             "XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"
-        }), patch("backend.display_manager.outputs", return_value=hardware):
+        }), patch("backend.niri.outputs", return_value=hardware):
             session = Session()
             pending = {"id": "test", "deadline": 0, "approvals": [], "before": before}
             session.record({**pending, "desired": {**before, "DP-2": {"enabled": False}}})
@@ -191,7 +193,7 @@ class TransactionTest(unittest.TestCase):
                 "backup": str(backup), "new": "new", "permissions": 0o600,
             }}}
             session.record(pending)
-            with patch("backend.display_manager.outputs", return_value={}):
+            with patch("backend.niri.outputs", return_value={}):
                 session.restore(pending)
             self.assertEqual(filename.read_text(), "old")
             self.assertFalse(session.marker.exists())
