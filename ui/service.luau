@@ -6,6 +6,7 @@ local busy, refreshNeeded = nil, false
 local queuedAction, reviewId = nil, nil
 local expiresMs, identifyUntil = nil, nil
 local mirrorRefreshAt = 0
+local lastRestoreNotice
 local profiles = {}
 local profileName = nil
 local savedProfile = nil
@@ -45,7 +46,16 @@ local function replaceView(fresh, keptProfile)
   end
 end
 
+local function restoreFailed(status)
+  return status == "restore_failed" or status == "restore_blocked"
+end
+
 local function publish()
+  local failure = restoreFailed(view.status) and (view.status .. "\n" .. (view.detail or "")) or nil
+  if failure and failure ~= lastRestoreNotice then
+    noctalia.notifyError(noctalia.tr("status." .. view.status), noctalia.tr("restore_failed_hint"))
+  end
+  lastRestoreNotice = failure
   local pending = view.pending
   view.reviewOnOutputs = pending ~= nil and
     (pending.outputSetChanged == true or pending.profile == true or profileName ~= nil or pending.id == reviewId
@@ -62,7 +72,7 @@ local function publish()
     local message = noctalia.tr("status." .. view.status)
     if view.status == "restored" then
       noctalia.notify(message)
-    elseif view.status == "error" or view.status == "interrupted" or view.status == "restore_failed" then
+    elseif view.status == "error" or view.status == "interrupted" then
       noctalia.notifyError(message, view.detail)
     end
   end
@@ -95,6 +105,7 @@ run = function(action, payload)
     end
     return
   end
+  local priorStatus, priorDetail, hadPending = view.status, view.detail, view.pending ~= nil
   busy = action
   if action ~= "view" then
     view.status = "applying"
@@ -139,7 +150,10 @@ run = function(action, payload)
           busy = nil
           local state = updated.exitCode == 0 and noctalia.json.decode(updated.stdout or "")
           if type(state) == "table" then replaceView(state) end
-          view.status, view.detail = "error", message
+          if not (type(state) == "table" and restoreFailed(state.status)
+              and (hadPending or state.status ~= priorStatus or state.detail ~= priorDetail)) then
+            view.status, view.detail = "error", message
+          end
           view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
           publish()
           drain()
@@ -327,8 +341,9 @@ noctalia.state.watch("displayCommand", function(request)
     writeProfiles(request)
   elseif request.action == "mirror-start" or request.action == "mirror-stop" then
     run(request.action, request.payload)
-  elseif request.action == "preview" or request.action == "view" or request.action == "keep" or request.action == "restore" then
-    if request.action == "preview" then profileName = nil; mismatch = "" end
+  elseif request.action == "preview" or request.action == "preview-draft" or request.action == "view"
+      or request.action == "keep" or request.action == "restore" then
+    if request.action == "preview" or request.action == "preview-draft" then profileName = nil; mismatch = "" end
     run(request.action, request.payload)
   end
 end)

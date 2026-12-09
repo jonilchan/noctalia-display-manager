@@ -41,9 +41,20 @@ def apply_states(wanted, current, touched, *, best_effort=False):
     for name in active:
         if not current[name]["enabled"]:
             apply(name, "on")
+    disabling = {name for name in changed if current[name]["enabled"] and not wanted[name]["enabled"]}
     for name in changed:
-        if current[name]["enabled"] and not wanted[name]["enabled"]:
-            apply(name, "off")
+        if name not in disabling:
+            continue
+        try:
+            observed = snapshot(outputs())
+            if not any(state["enabled"] for other, state in observed.items() if other not in disabling):
+                raise ValueError("could not verify a replacement display before turning this one off")
+        except (ValueError, OSError, subprocess.SubprocessError) as exc:
+            if not best_effort:
+                raise
+            failures.append(f"{name}: {exc}")
+            continue
+        apply(name, "off")
     if sum(state["enabled"] for state in wanted.values()) > 1:
         for name in with_geometry:
             apply(name, "position", "set", "--", park, 0)

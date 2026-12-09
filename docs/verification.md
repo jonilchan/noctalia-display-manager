@@ -2,6 +2,20 @@
 
 See [the adapter capability matrix](#adapter-capability-matrix) before running the N5100 checks.
 
+## Rollback and hotplug regression checks
+
+- In an isolated Niri session with two outputs and a TTY available, preview swapping from A-only to B-only.
+  Disconnect A before the preview ends. B must stay on, and the plugin must report that it could not restore A.
+- Start Noctalia with the compositor client available only on the session PATH, not on the user manager PATH.
+  Open a preview, close Noctalia, and verify that the independent timer restores the layout.
+- On Labwc, Mango, or dwl, start Kanshi after applying a preview. If it prevents the plugin from restoring the
+  previous layout, the panel must report that Kanshi is managing the outputs, not that restoration succeeded.
+- Edit a layout without applying it. Replace a display on the same connector, or change the layout from
+  outside the plugin. The old draft must be discarded or refused. A refresh with no layout change must retain it.
+
+The automated tests use simulated compositor responses for these paths; repeat them on physical displays
+before treating the results as hardware verification.
+
 ## Tested environment
 
 - Niri 26.04 on Linux Wayland, with a nested Winit output and a separate KDL tree.

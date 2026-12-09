@@ -52,7 +52,10 @@
   "append_to": "在以下文件添加输出配置",
   "restore": "恢复",
   "keep": "保留并保存",
+  "restore_failed_hint": "请刷新显示器列表，并在合成器的显示设置中核对当前布局后再试。",
   "status": {
+    "restore_blocked": "Kanshi 已接管显示器，未恢复之前的布局",
+    "draft_stale": "显示器或布局已变化，请核对后重新编辑。",
     "ready": "就绪",
     "applying": "正在应用更改…",
     "preview": "等待确认",

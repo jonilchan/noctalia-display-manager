@@ -9,6 +9,10 @@ RecordWrites = Callable[[dict], None]
 MirrorMode = Literal["native", "window", "none"]
 
 
+class OutputManagerActive(ValueError):
+    """An external manager owns the current outputs; do not compete with it."""
+
+
 class OutputReader(Protocol):
     id: str
     session_key: str

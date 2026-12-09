@@ -1,4 +1,5 @@
 local view, draft = {}, {}
+local draftTopologyToken
 local selected, anchor, profile = nil, nil, nil
 local profileName, chosenInternal = "", nil
 local tab = "arrangement"
@@ -88,13 +89,17 @@ local function choose(name)
   render()
 end
 
-local function draftFor(name)
-  if not draft[name] then draft[name] = {} end
-  return draft[name]
+local function clearDraft(errorKey)
+  draft, draftTopologyToken, customScale = {}, nil, {}
+  dragging, canvasMap, anchor, localError = nil, nil, nil, errorKey
+  revision += 1
 end
 
 local function edit(name, key, value)
-  draftFor(name)[key] = value
+  if not (view.detected or {})[name] or type(view.topologyToken) ~= "string" then return end
+  if not draftTopologyToken then draftTopologyToken = view.topologyToken end
+  if not draft[name] then draft[name] = {} end
+  draft[name][key] = value
   localError = nil
 end
 
@@ -152,6 +157,9 @@ local function align(side)
 end
 
 local function preview()
+  if not draftTopologyToken or draftTopologyToken ~= view.topologyToken then
+    clearDraft("draft_stale"); render(); return
+  end
   local edits = {}
   for name, fields in pairs(draft) do
     if view.detected[name] then
@@ -171,7 +179,7 @@ local function preview()
       if fields.enabled == nil then edits[name].enabled = view.current[name].enabled end
     end
   end
-  send("preview", { payload = edits })
+  send("preview-draft", { payload = { edits = edits, topologyToken = draftTopologyToken } })
 end
 
 local function staticDiagram(names)
@@ -834,11 +842,15 @@ render = function()
   else
     children = arrangement
   end
-  local status = localError or view.status
+  local recoveryNeeded = view.status == "restore_failed" or view.status == "restore_blocked"
+  local status = if recoveryNeeded then view.status else localError or view.status
   if status and status ~= "ready" and status ~= "preview" and status ~= "applying" and status ~= "saved"
-      and (readOnly or tab ~= "mirror" or status == "error") then
+      and (readOnly or tab ~= "mirror" or status == "error" or status == "draft_stale" or recoveryNeeded) then
     local messages = { label(tr("status." .. status)) }
-    if view.detail and view.detail ~= "" then table.insert(messages, muted(view.detail)) end
+    if (recoveryNeeded or not localError) and view.detail and view.detail ~= "" then
+      table.insert(messages, muted(view.detail))
+    end
+    if recoveryNeeded then table.insert(messages, muted(tr("restore_failed_hint"))) end
     table.insert(children, 1, card(messages))
   end
   if view.profileMismatch and view.profileMismatch ~= "" then
@@ -881,7 +893,7 @@ render = function()
       actions[1] = ui.label({ text = tr((view.capabilities or {}).persist == false and "apply_session_hint" or "apply_hint"), fontSize = 11, maxLines = 2,
         color = "on_surface_variant", flexGrow = 1 })
       table.insert(actions, iconButton("restore", tr("reset"), function()
-        draft = {}; localError = nil; revision += 1; render()
+        clearDraft(); render()
       end, not busy))
     end
     table.insert(actions, button(tr("apply"), preview, changed and not busy, true))
@@ -890,25 +902,30 @@ render = function()
   panel.render(ui.column({ padding = 16, gap = 9, flexGrow = 1 }, layout))
 end
 
+local function updateView(value)
+  local priorId = view.pending and view.pending.id
+  local nextId = value.pending and value.pending.id
+  if nextId ~= priorId then
+    approved = false
+    clearDraft()
+  elseif value.topologyToken ~= view.topologyToken or value.status == "draft_stale" then
+    -- Drafts, anchors, and drags all use the same live layout as their starting point.
+    local hadEdits = draftTopologyToken ~= nil or dragging ~= nil
+    clearDraft(hadEdits and "draft_stale" or nil)
+  end
+  view = value
+end
+
 noctalia.state.watch("displayView", function(value)
   if type(value) ~= "table" then return end
-  if value.pending and (not view.pending or view.pending.id ~= value.pending.id) then approved = false end
-  if value.pending and not view.pending or view.pending and not value.pending then
-    dragging = nil
-    draft = {}; revision += 1
-  end
-  local dying = {}
-  for name in pairs(draft) do if not (value.detected or {})[name] then table.insert(dying, name) end end
-  for _, name in ipairs(dying) do draft[name] = nil end
-  if dragging and not (value.detected or {})[dragging.item.name] then dragging = nil end
-  view = value
+  updateView(value)
   render()
 end)
 
 function onOpen(context)
   opened = true
   local current = noctalia.state.get("displayView")
-  if type(current) == "table" then view = current end
+  if type(current) == "table" then updateView(current) end
   panel.setWantsSecondTicks(true)
   tab = if context == "displays" or context == "profiles" or context == "mirror" then context else "arrangement"
   render()
@@ -925,9 +942,7 @@ function onClose()
   opened = false
   panel.setWantsSecondTicks(false)
   closeCanvas()
-  draft = {}
-  customScale = {}
-  revision += 1
+  clearDraft()
 end
 
 function onKey(chord, pressed)
