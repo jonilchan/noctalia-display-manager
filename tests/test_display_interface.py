@@ -71,6 +71,8 @@ class AdapterContractTest(unittest.TestCase):
         with (tempfile.TemporaryDirectory() as runtime,
               patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime}, clear=True),
               patch("backend.display_manager.select_backend", return_value=adapter),
+              patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+              patch("backend.display_manager.verify_endpoints"),
               patch("backend.display_manager.command") as timer,
               patch.object(Session, "stop_timer")):
             view = main("view")

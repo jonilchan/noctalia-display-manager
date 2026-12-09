@@ -10,7 +10,8 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from backend.backends import select_backend
-from backend.display_manager import Session, main
+from backend.display_manager import Session, main, pinned_timeout
+from backend.rollback_session import endpoint_paths
 from backend.scroll import ScrollBackend, scroll_socket
 from backend.sway import SwayBackend, sway_socket
 from test_sway import output
@@ -100,6 +101,9 @@ class ScrollAdapterTest(unittest.TestCase):
                 return json.dumps([state])
 
             with (patch("backend.sway.command", side_effect=scrollmsg),
+                  patch("backend.display_manager.capture_endpoints",
+                        side_effect=lambda adapter: {name: [1, 2, 3, 4] for name in endpoint_paths(adapter)}),
+                  patch("backend.display_manager.verify_endpoints"),
                   patch("backend.display_manager.command") as timer,
                   patch.object(Session, "stop_timer")):
                 self.assertNotEqual(Session().path, Session(SwayBackend(SCROLL_SOCKET)).path)
@@ -107,10 +111,12 @@ class ScrollAdapterTest(unittest.TestCase):
                 self.assertTrue(rendered["current"]["eDP-1"]["vrr"])
                 self.assertEqual(rendered["current"]["eDP-1"]["x"], 30)
                 timer_args = timer.call_args.args
-                self.assertIn("--setenv=SCROLLSOCK=" + SCROLL_SOCKET, timer_args)
+                session = Session()
+                pinned = session.pending()["rollback"]
+                self.assertEqual(pinned["environment"]["SCROLLSOCK"], SCROLL_SOCKET)
                 self.assertEqual(timer_args[-2:], ("timeout", rendered["pending"]["id"]))
                 with patch.dict("os.environ", {"SCROLLSOCK": ""}):
-                    main("timeout", rendered["pending"]["id"])
+                    pinned_timeout(session.path, rendered["pending"]["id"])
                     restored = main("view")
                 self.assertEqual(restored["status"], "restored")
                 self.assertEqual(restored["current"]["eDP-1"]["x"], 0)

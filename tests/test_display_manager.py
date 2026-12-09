@@ -131,6 +131,8 @@ class TransactionTest(unittest.TestCase):
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"}),
             patch("backend.niri.outputs", return_value=hardware),
             patch("backend.niri.Config") as config,
+            patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+            patch("backend.display_manager.verify_endpoints"),
             patch("backend.display_manager.command") as command,
         ):
             from backend.display_manager import main

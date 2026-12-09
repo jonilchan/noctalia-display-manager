@@ -6,7 +6,7 @@ Install the plugin from the [README](../README.md) first. Start Noctalia inside 
 
 Use Niri 25.11 or newer. Noctalia needs `NIRI_SOCKET` from the session. If Niri starts with a nondefault configuration, pass `NIRI_CONFIG` to Noctalia too.
 
-Confirmed edits update the matching output blocks in the active KDL file or its includes. If a new block needs to be added, the panel shows the destination and asks for approval.
+The plugin can save to KDL only when it can verify that the connected Niri process is using that configuration and observe a successful reload. It checks the process's configuration log via `journalctl`; if the journal or active-path evidence is unavailable, the panel offers **Keep for this session** instead. A session-only preview does not write KDL. If a verified save needs a new block, the panel shows the destination and asks for approval.
 
 Optional keybind:
 
@@ -78,6 +78,6 @@ Start Noctalia inside a Plasma 6 Wayland session with `kscreen-doctor` available
 
 - Noctalia keeps saved profiles separately per writable compositor. Reapplying a profile starts a new preview; a saved profile does not change compositor start-up settings on a session-only backend.
 - Where saving to a configuration file is supported, the plugin backs up the managed file before replacing it. It leaves the main Hyprland Lua file and main Umbriel TOML file alone.
-- Preview and rollback use a private session directory in `XDG_RUNTIME_DIR`. If the driver or compositor stops responding, the timer may not be able to restore the display and recovery may require a TTY.
+- Preview and rollback use a private session directory in `XDG_RUNTIME_DIR`. The timer is bound to the compositor instance that started the preview. If the original compositor is gone, it will not change its replacement. On the original compositor, rollback preserves independent layout changes made after preview. If a driver or compositor stops responding, recovery may require a TTY.
 
 See [verification](verification.md) for the hardware checklist.

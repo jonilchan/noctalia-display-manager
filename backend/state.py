@@ -139,6 +139,83 @@ def matches(expected, actual):
         for name, state in expected.items())
 
 
+def rollback_layout(before, preview, current, detected, matching):
+    """Revert only values this preview changed that still have its value."""
+    absent = object()
+    sizes = {"width", "height"}
+    policy = {"vrrPolicy", "vrrOverride", "vrrSelector"}
+    geometry_fields = {"mode", "scale", "transform"}
+    wanted, conflicts = {}, []
+
+    def equal(left, right, keys):
+        for key in keys:
+            a, b = left.get(key, absent), right.get(key, absent)
+            if key == "scale" and type(a) in (int, float) and type(b) in (int, float):
+                if abs(a - b) < .001:
+                    continue
+            if a != b:
+                return False
+        return True
+
+    for name, original in before.items():
+        shown = preview.get(name, original)
+        keys = (original.keys() | shown.keys()) - sizes
+        changed = keys if not equal(original, shown, {"enabled"}) else {
+            key for key in keys if not equal(original, shown, {key})}
+        if not changed:
+            continue
+        if name not in matching:
+            conflicts.append(f"Disconnected or changed: {name}")
+            continue
+        now = current[name]
+        if "enabled" in changed:
+            # Power transitions don't have an independent mode or scale when disabled. A
+            # newly enabled head with foreign edits stays on rather than dropping those edits.
+            if not equal(now, original, keys):
+                if equal(now, shown, keys):
+                    wanted[name] = dict(original)
+                else:
+                    conflicts.append(f"Preserved newer settings on {name}")
+            continue
+        if not now["enabled"]:
+            conflicts.append(f"Preserved newer settings on {name}")
+            continue
+
+        merged = now.copy()
+        groups = []
+        if changed & policy:
+            groups.append(policy)
+            changed -= policy
+        if "mirror" in changed:
+            # A mirrored head may report its source's position while the preview is active.
+            # The relation and its independent placement must be restored together.
+            groups.append({"mirror", "x", "y"})
+            changed -= {"mirror", "x", "y"}
+        groups.extend({key} for key in sorted(changed))
+        for group in groups:
+            compared = group - {"x", "y"} if "mirror" in group and shown.get("mirror") else group
+            if equal(now, original, group) or ("mirror" in group and original.get("mirror")
+                                                and equal(now, original, group - {"x", "y"})):
+                continue
+            if not equal(now, shown, compared):
+                conflicts.append(f"Preserved newer settings on {name}: " + ", ".join(sorted(group)))
+                continue
+            for key in group:
+                if key in original:
+                    merged[key] = original[key]
+                else:
+                    merged.pop(key, None)
+        if merged == now:
+            continue
+        if not equal(merged, now, geometry_fields):
+            modes = {mode_value(mode): (mode["width"], mode["height"]) for mode in detected[name]["modes"]}
+            if merged.get("mode") not in modes or "transform" not in merged:
+                conflicts.append(f"Cannot restore the changed geometry on {name}: original mode unavailable")
+                continue
+            geometry(merged, modes)
+        wanted[name] = merged
+    return wanted, conflicts
+
 def eligible(plan, active):
     if not plan or plan["source"] not in active:
         return None

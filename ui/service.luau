@@ -164,7 +164,7 @@ run = function(action, payload)
     view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
     publish()
     if action == "keep" and view.status == "saved" then
-      noctalia.notify(noctalia.tr((view.capabilities or {}).persist == false and "session_kept" or "status.saved"))
+      noctalia.notify(noctalia.tr(view.keptForSession == true and "session_kept" or "status.saved"))
     end
     drain()
   end, 25000)

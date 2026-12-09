@@ -15,7 +15,8 @@ from .backends import select_backend
 from .config_editor import atomic, read
 from .interface import DisplayBackend, OutputManagerActive, OutputReader
 from .process import command
-from .state import eligible, identity, matches, save_values, snapshot, target_states
+from .rollback_session import capture_endpoints, endpoint_paths, verify_endpoints
+from .state import eligible, identity, matches, rollback_layout, save_values, snapshot, target_states, validate_layout
 
 
 class StaleDraft(ValueError):
@@ -24,7 +25,8 @@ class StaleDraft(ValueError):
 
 def layout_token(backend, detected, current):
     # Do not invalidate drafts for instantaneous VRR activity or mode-list ordering.
-    fields = ("enabled", "mode", "scale", "x", "y", "width", "height", "transform", "mirror")
+    fields = ("enabled", "mode", "scale", "x", "y", "width", "height", "transform", "mirror",
+              "vrrPolicy", "vrrOverride", "vrrSelector")
     context = {
         "backend": [backend.id, backend.session_key],
         "outputs": {name: [identity(output), {key: current[name].get(key) for key in fields}]
@@ -34,19 +36,69 @@ def layout_token(backend, detected, current):
 
 
 def timer_environment(keys):
-    env = {key: os.environ[key] for key in keys if os.environ.get(key) and key != "PATH"}
+    common = ("HOME", "XDG_RUNTIME_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME",
+              "DBUS_SESSION_BUS_ADDRESS", "LANG", "LC_ALL")
+    env = {key: os.environ[key] for key in (*common, *keys) if os.environ.get(key) and key != "PATH"}
     # User units may start with a different PATH and working directory.
     env["PATH"] = os.pathsep.join(os.path.abspath(part) for part in os.get_exec_path())
     return env
 
 
-def output_view(backend: OutputReader, detected):
+@contextmanager
+def runtime_lock(directory):
+    with (directory / "lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
+def rollback_environment(environment):
+    old = dict(os.environ)
+    try:
+        os.environ.clear()
+        os.environ.update(environment)
+        yield
+    finally:
+        os.environ.clear()
+        os.environ.update(old)
+
+
+def pinned_timeout(directory, transaction):
+    """Read from the exact directory of the staged copy, not ambient session discovery."""
+    with runtime_lock(directory):
+        marker = directory / "pending.json"
+        if not marker.exists():
+            return None
+        pending = json.loads(read(marker))
+        if pending["id"] != transaction:
+            return None
+        try:
+            pinned = pending["rollback"]
+            verify_endpoints(pinned["endpoints"])
+            with rollback_environment(pinned["environment"]):
+                backend = select_backend(pinned["backend"])
+                if backend.id != pinned["backend"] or not backend.can_edit:
+                    raise ValueError("The original writable backend is no longer available")
+                if set(endpoint_paths(backend)) != set(pinned["endpoints"]):
+                    raise ValueError("The original compositor endpoints no longer match")
+                session = Session(backend)
+                if session.path.resolve() != directory.resolve():
+                    raise ValueError("The rollback runtime does not match the original session")
+                session.restore(pending)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            atomic(directory / "status.json", json.dumps({"status": "restore_failed",
+                   "detail": f"Could not restore the original compositor session: {exc}"}))
+            marker.unlink(missing_ok=True)
+    return None
+
+
+def output_view(backend: OutputReader, detected, *, persist=None):
     native_settings = getattr(backend, "native_settings", None)
     current = snapshot(detected)
     return {"detected": detected, "current": current, "topologyToken": layout_token(backend, detected, current),
             "compositor": backend.id, "mirror": backend.mirror_view(detected),
             "capabilities": {"edit": backend.can_edit, "mirrorMode": backend.mirror_mode,
-                             "persist": getattr(backend, "persistent", backend.can_edit),
+                             "persist": getattr(backend, "persistent", backend.can_edit) if persist is None else persist,
                              "vrrEdit": getattr(backend, "can_edit_vrr", backend.can_edit),
                              "vrrPolicies": getattr(backend, "vrr_policies", ()),
                              **({"outputToggle": False} if not getattr(backend, "can_toggle_outputs", True)
@@ -73,11 +125,23 @@ class Session:
     def detect(self):
         return self.backend.outputs()
 
-    @contextmanager
     def lock(self):
-        with (self.path / "lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
-            yield
+        return runtime_lock(self.path)
+
+    def check_rollback_session(self, pending):
+        pinned = pending.get("rollback")
+        if pinned is not None:
+            if self.backend.id != pinned["backend"]:
+                raise ValueError("The original compositor backend is no longer active")
+            verify_endpoints(pinned["endpoints"])
+
+    def restore_owned(self, pending, **options):
+        try:
+            self.check_rollback_session(pending)
+        except (OSError, ValueError) as exc:
+            self.finish(pending, "restore_failed", f"Could not restore the original compositor session: {exc}")
+            return
+        return self.restore(pending, **options)
 
     def pending(self):
         return json.loads(read(self.marker)) if self.marker.exists() else None
@@ -85,9 +149,15 @@ class Session:
     def record(self, pending):
         atomic(self.marker, json.dumps(pending))
 
-    def finish(self, pending, status, detail=""):
-        atomic(self.status, json.dumps({"status": status, "detail": detail}))
+    def finish(self, pending, status, detail="", **extra):
+        atomic(self.status, json.dumps({"status": status, "detail": detail, **extra}))
         self.marker.unlink(missing_ok=True)
+
+    def transaction_persistent(self, pending):
+        if not pending["changed"]:
+            return False  # Window-only changes are runtime state.
+        check = getattr(self.backend, "pending_persistent", None)
+        return check(pending) if check is not None else getattr(self.backend, "persistent", self.backend.can_edit)
 
     def preview_valid(self, pending):
         detected = self.detect()
@@ -119,26 +189,45 @@ class Session:
             self.backend.after_restore_files(pending)
             detected = self.detect()
             current = snapshot(detected)
-            wanted = {name: state for name, state in pending["before"].items()
-                      if name in detected and identity(detected[name]) == pending["identities"][name]}
-            missing = set(pending["before"]) - set(wanted)
-            self.backend.adjust_restore(wanted, pending)
+            before = pending["before"]
+            matching = {name for name in before
+                        if name in detected and identity(detected[name]) == pending["identities"][name]}
+            wanted, conflicts = rollback_layout(before, pending.get("desired", before), current, detected, matching)
+            failures.extend(conflicts)
+            if wanted:
+                # The adapter may need the complete layout to resolve related outputs
+                # (for example, native mirror sources). Only mutated heads are writable.
+                context = {name: wanted.get(name, current[name]).copy() for name in matching}
+                self.backend.adjust_restore(context, pending)
+                wanted = {name: context[name] for name in wanted}
             if not any(state["enabled"] for state in (current | wanted).values()):
                 active = next((name for name, state in current.items() if state["enabled"]), None)
                 if active is not None:
                     wanted.pop(active, None)
                     failures.append(f"Kept {active} enabled because no replacement display was available")
             affected = [name for name, state in wanted.items() if not matches({name: state}, current)]
-            failures.extend(self.backend.apply(wanted, current, affected, best_effort=True))
+            if affected:
+                target = current | wanted
+                validate_layout(target)
+                failures.extend(self.backend.apply(target, current, affected, best_effort=True))
             restored = self.detect()
             active = snapshot(restored)
             if not matches(wanted, active):
                 failures.append("The compositor did not restore all available displays")
             if self.backend.mirror_mode == "window" and "mirrorBefore" in pending:
-                matching = {name for name in wanted if name in active and active[name]["enabled"]}
-                self.backend.apply_window_mirror(eligible(pending["mirrorBefore"], matching), restored)
-            if missing:
-                failures.append("Disconnected or changed: " + ", ".join(sorted(missing)))
+                now_matching = {name for name in matching if name in restored and active[name]["enabled"]
+                                and identity(restored[name]) == pending["identities"][name]}
+                prior = eligible(pending["mirrorBefore"], now_matching)
+                initial_active = {name for name in matching if current[name]["enabled"]}
+                live = self.backend.duplication(restored)
+                expected = [eligible(pending["mirrorBefore"], initial_active), prior]
+                if pending.get("mirrorWriteStarted"):
+                    expected.extend((eligible(pending.get("mirrorAfter"), now_matching), None))
+                if live in expected:
+                    if prior != live:
+                        self.backend.apply_window_mirror(prior, restored)
+                else:
+                    failures.append("Preserved a newer display duplication setup")
         except OutputManagerActive as exc:
             failures.append(str(exc))
             blocked = True
@@ -167,7 +256,8 @@ class Session:
                 state["enabled"] != pending["desired"][name]["enabled"]
                 for name, state in pending["before"].items()
             )
-        return {**output_view(self.backend, detected), "pending": public_pending,
+        persist = self.transaction_persistent(pending) if pending and "changed" in pending else None
+        return {**output_view(self.backend, detected, persist=persist), "pending": public_pending,
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
@@ -182,12 +272,15 @@ class Session:
             if module.name != "canvas.py":
                 atomic(package / module.name, read(module))
         entry = rollback / "display_manager.py"
-        atomic(entry, read(source.parent / entry.name))
+        atomic(entry, 'from pathlib import Path\nfrom backend.display_manager import cli\n'
+                      'cli(rollback_directory=Path(__file__).resolve().parents[1])\n')
         return entry
 
     def preview(self, edits, *, profile=False, duplication=None, mirror_action=False, draft_token=None) -> bool:
         if self.pending():
             raise ValueError("A preview is already in progress")
+        pinned = {"backend": self.backend.id, "endpoints": capture_endpoints(self.backend),
+                  "environment": timer_environment(self.backend.timer_env)}
         detected = self.detect()
         if draft_token is not None and draft_token != layout_token(self.backend, detected, snapshot(detected)):
             raise StaleDraft("Displays changed since the draft was created")
@@ -209,15 +302,16 @@ class Session:
                    "approvals": approvals, "persisted": persisted, "before": before, "desired": desired, "changed": list(changed),
                    "identities": {name: identity(output) for name, output in detected.items()},
                    "files": files, "profile": profile, "mirrorBefore": mirror_before, "mirrorAfter": mirror_after}
+        pending["rollback"] = pinned
         rollback_entry = self.stage_rollback()
         self.record(pending)
         armed = False
         try:
             command("systemd-run", "--user", "--quiet", f"--unit={unit}", "--on-active=15s",
                     "--timer-property=AccuracySec=100ms",
-                    *(f"--setenv={key}={value}" for key, value in timer_environment(self.backend.timer_env).items()),
-                    sys.executable, str(rollback_entry), "timeout", transaction)
+                    sys.executable, "-E", "-s", str(rollback_entry), "timeout", transaction)
             armed = True
+            self.check_rollback_session(pending)
             self.backend.apply(desired, before, changed)
             observed = snapshot(self.detect())
             if not matches(desired, observed):
@@ -226,7 +320,7 @@ class Session:
             return True
         except Exception:
             if armed:
-                self.restore(pending)
+                self.restore_owned(pending)
                 self.stop_timer(pending)
             else:
                 self.marker.unlink(missing_ok=True)
@@ -240,15 +334,18 @@ class Session:
             if ({name: identity(o) for name, o in detected.items()} != pending["identities"]
                     or not matches(pending["desired"], snapshot(detected))):
                 raise ValueError("Outputs changed during preview")
+            self.check_rollback_session(pending)
             saved = self.write_layout(pending) if pending["changed"] else None
             if self.backend.mirror_mode == "window" and (
                     pending.get("profile") or pending.get("mirrorBefore") != pending.get("mirrorAfter")):
+                pending["mirrorWriteStarted"] = True
+                self.record(pending)
                 self.backend.apply_window_mirror(pending.get("mirrorAfter"), self.detect())
             if saved:
                 atomic(self.saved, json.dumps(saved))
-            self.finish(pending, "saved")
+            self.finish(pending, "saved", keptForSession=not self.transaction_persistent(pending))
         except Exception:
-            self.restore(pending)
+            self.restore_owned(pending)
             raise
         finally:
             self.stop_timer(pending)
@@ -274,15 +371,22 @@ def main(action, raw=None):
         pending = session.pending()
         if action == "timeout":
             if pending and pending["id"] == raw:
-                session.restore(pending)
+                session.restore_owned(pending)
             return None
+        if pending and pending.get("rollback"):
+            try:
+                session.check_rollback_session(pending)
+            except (OSError, ValueError) as exc:
+                session.finish(pending, "restore_failed", f"Could not restore the original compositor session: {exc}")
+                session.stop_timer(pending)
+                pending = None
         if pending and time.monotonic() >= pending["deadline"]:
-            session.restore(pending)
+            session.restore_owned(pending)
             session.stop_timer(pending)
             pending = None
         if action == "view":
             if pending and not session.preview_valid(pending):
-                session.restore(pending, interrupted=True)
+                session.restore_owned(pending, interrupted=True)
                 session.stop_timer(pending)
         elif action in ("preview", "preview-profile", "preview-draft"):
             request = json.loads(raw)
@@ -332,16 +436,20 @@ def main(action, raw=None):
             if action == "keep":
                 session.keep(pending, request.get("approved") is True)
             else:
-                session.restore(pending)
+                session.restore_owned(pending)
                 session.stop_timer(pending)
         else:
             raise ValueError("Unknown action")
         return session.view()
 
 
-def cli():
+def cli(*, rollback_directory=None):
     try:
-        if sys.argv[1] == "events":
+        if rollback_directory is not None:
+            if len(sys.argv) != 3 or sys.argv[1] != "timeout":
+                raise ValueError("The staged helper only accepts its timeout transaction")
+            print(json.dumps(pinned_timeout(rollback_directory, sys.argv[2])))
+        elif sys.argv[1] == "events":
             select_backend().events()
         elif sys.argv[1] == "hypr-template":
             backend = select_backend()

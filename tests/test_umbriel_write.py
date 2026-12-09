@@ -52,6 +52,8 @@ class UmbrielWritableTest(unittest.TestCase):
                     detected["DP-1"]["logical"]["x"] = int(args[args.index("--pos")+1].split(",")[0])
 
             with (patch("backend.display_manager.select_backend", return_value=backend),
+                  patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+                  patch("backend.display_manager.verify_endpoints"),
                   patch("backend.display_manager.command") as timer,
                   patch("backend.umbriel_write.shutil.which", return_value="/test/wlr-randr"),
                   patch("backend.umbriel_write.command", side_effect=randr),
@@ -127,6 +129,8 @@ class UmbrielWritableTest(unittest.TestCase):
                 with (patch.object(backend, "outputs", return_value=detected),
                       patch.object(backend, "config_value", side_effect=effective),
                       patch("backend.display_manager.select_backend", return_value=backend),
+                      patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+                      patch("backend.display_manager.verify_endpoints"),
                       patch("backend.display_manager.command"),
                       patch("backend.umbriel_write.command", side_effect=randr),
                       patch("backend.umbriel_write.shutil.which", return_value="/test/wlr-randr"),

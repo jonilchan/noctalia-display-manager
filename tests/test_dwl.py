@@ -87,14 +87,18 @@ class DwlTest(unittest.TestCase):
             with (patch.object(DwlBackend, "socket_identity", return_value=(1, 2)),
                   patch("backend.wlr_session.kanshi_running", return_value=False),
                   patch("backend.wlr_session.command", side_effect=wlr_randr),
+                  patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+                  patch("backend.display_manager.verify_endpoints"),
                   patch("backend.display_manager.command") as timer, patch.object(Session, "stop_timer")):
                 initial = main("view")
                 self.assertEqual(initial["profileFile"], "profiles-dwl.json")
                 self.assertFalse(initial["capabilities"]["outputToggle"])
                 preview = main("preview", '{"DP-1":{"x":45}}')
                 self.assertEqual(preview["current"]["DP-1"]["x"], 45)
-                self.assertIn("--setenv=XDG_SESSION_DESKTOP=dwl", timer.call_args.args)
-                self.assertIn("--setenv=NOCTALIA_DWL_EDIT=1", timer.call_args.args)
+                pinned = Session().pending()["rollback"]
+                self.assertEqual(pinned["environment"]["XDG_SESSION_DESKTOP"], "dwl")
+                self.assertEqual(pinned["environment"]["NOCTALIA_DWL_EDIT"], "1")
+                self.assertEqual(timer.call_args.args[-2:], ("timeout", preview["pending"]["id"]))
                 main("timeout", preview["pending"]["id"])
                 restored = main("view")
                 self.assertEqual(restored["status"], "restored")
