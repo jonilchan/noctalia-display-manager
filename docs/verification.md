@@ -7,7 +7,13 @@ See [the adapter capability matrix](#adapter-capability-matrix) before running t
 - In an isolated Niri session with two outputs and a TTY available, preview swapping from A-only to B-only.
   Disconnect A before the preview ends. B must stay on, and the plugin must report that it could not restore A.
 - Start Noctalia with the compositor client available only on the session PATH, not on the user manager PATH.
-  Open a preview, close Noctalia, and verify that the independent timer restores the layout.
+  Open a preview, close Noctalia, and verify that the timer restores the layout even if the user manager has environment from another compositor.
+- In a disposable Sway or Scroll session, replace the compositor at the same custom IPC socket during a preview.
+  Old timers must not send layout commands to the new process.
+- Preview a move on display A and use native settings to move B before cancelling.
+  Rollback must leave the new position of B in place.
+- Start Niri with a separate active configuration. When the plugin is given a different KDL path or cannot verify
+  the path, it must not write that file. For a verified save, check both the new reload and the result after restart.
 - On Labwc, Mango, or dwl, start Kanshi after applying a preview. If it prevents the plugin from restoring the
   previous layout, the panel must report that Kanshi is managing the outputs, not that restoration succeeded.
 - Edit a layout without applying it. Replace a display on the same connector, or change the layout from
@@ -162,8 +168,8 @@ These are implemented capabilities, not live test results for the latest build.
 
 | Session | Preview / keep | Plugin-side duplication | VRR |
 | --- | --- | --- | --- |
-| Niri | Preview and KDL persistence | Window copy with wl-mirror | Toggle |
-| Hyprland | Preview and opt-in managed Lua | Native | Toggle |
+| Niri | Preview; KDL persistence when verified | Window copy with wl-mirror | Toggle |
+| Hyprland | Preview and opt-in managed Lua | Native | Not edited |
 | Umbriel | Opt-in; session-only or managed TOML | Window copy with wl-mirror | Native policy selector |
 | Sway / Scroll | Session-only; separate saved profiles | Not implemented | Toggle when supported |
 | Labwc | Read-only by default; opt-in session preview | Not implemented | Not edited |

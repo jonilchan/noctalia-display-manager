@@ -73,6 +73,8 @@ class MangoTest(unittest.TestCase):
             with (patch.object(MangoBackend, "socket_identity", return_value=(1, 2, 1, 3)),
                   patch("backend.wlr_session.kanshi_running", return_value=False),
                   patch("backend.wlr_session.command", side_effect=wlr_randr),
+                  patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+                  patch("backend.display_manager.verify_endpoints"),
                   patch("backend.display_manager.command") as timer, patch.object(Session, "stop_timer")):
                 view = main("view")
                 self.assertFalse(view["capabilities"]["outputToggle"])
@@ -80,7 +82,9 @@ class MangoTest(unittest.TestCase):
                 request = '{"DP-1":{"x":30}}'
                 preview = main("preview", request)
                 self.assertEqual(preview["current"]["DP-1"]["x"], 30)
-                self.assertIn("--setenv=MANGO_INSTANCE_SIGNATURE=" + temporary + "/mango-42.sock", timer.call_args.args)
+                pinned = Session().pending()["rollback"]
+                self.assertEqual(pinned["environment"]["MANGO_INSTANCE_SIGNATURE"], temporary + "/mango-42.sock")
+                self.assertEqual(timer.call_args.args[-2:], ("timeout", preview["pending"]["id"]))
                 main("timeout", preview["pending"]["id"])
                 self.assertEqual(main("view")["current"]["DP-1"]["x"], 0)
                 preview = main("preview", request)

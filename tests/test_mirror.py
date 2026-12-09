@@ -113,6 +113,8 @@ class ProfileDuplicationTest(unittest.TestCase):
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory, "NIRI_SOCKET": "/test", "WAYLAND_DISPLAY": "test"}),
             patch("backend.niri.outputs", return_value=hardware),
             patch("backend.niri.Config") as config,
+            patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+            patch("backend.display_manager.verify_endpoints"),
             patch("backend.display_manager.command") as command,
             patch("backend.niri.Mirror") as mirror_class,
             patch.object(Session, "stop_timer"),
@@ -135,7 +137,7 @@ class ProfileDuplicationTest(unittest.TestCase):
             self.assertIsNone(session.pending())
             config.assert_not_called()
 
-    def test_canceled_profile_restores_previous_duplication_group(self):
+    def test_canceled_profile_leaves_running_duplication_group_untouched(self):
         from backend.display_manager import Session
         from test_display_manager import detected
 
@@ -145,6 +147,8 @@ class ProfileDuplicationTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as directory,
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory, "NIRI_SOCKET": "/test", "WAYLAND_DISPLAY": "test"}),
             patch("backend.niri.outputs", return_value=hardware),
+            patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+            patch("backend.display_manager.verify_endpoints"),
             patch("backend.display_manager.command"),
             patch("backend.niri.Mirror") as mirror_class,
         ):
@@ -155,5 +159,6 @@ class ProfileDuplicationTest(unittest.TestCase):
             self.assertTrue(session.preview({"eDP-1": {"enabled": True}}, profile=True))
             mirror.apply.assert_not_called()
             session.restore(session.pending())
-            mirror.apply.assert_called_once_with(GROUP, hardware)
+            # The prior group is still running, so do not replace it on cancel.
+            mirror.apply.assert_not_called()
             self.assertIsNone(session.pending())

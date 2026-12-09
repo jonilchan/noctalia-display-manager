@@ -36,15 +36,24 @@ class BackendLayoutTest(unittest.TestCase):
             self.assertEqual(json.loads(view)["status"], "ready")
 
             stage = """
-from backend.display_manager import Session
+from backend.display_manager import Session, timer_environment
 session = Session()
-session.record({"id": "test", "before": {}, "identities": {}})
+session.record({"id": "test", "before": {}, "identities": {},
+                "rollback": {"backend": "niri", "environment": timer_environment(session.backend.timer_env),
+                             "endpoints": {session.backend.session_key: [1, 2, 3, 4]}}})
 print(session.stage_rollback())
 """
             entry = Path(subprocess.check_output(
                 [sys.executable, "-c", stage], env=env, cwd=checkout, text=True, timeout=10,
             ).strip())
             shutil.rmtree(checkout)
+            # Socket validation has its own fixture tests. The staged CLI still
+            # must find the pinned session without the checkout or manager env.
+            verifier = entry.parent / "backend/rollback_session.py"
+            with verifier.open("a", encoding="utf-8") as fixture:
+                fixture.write("\ndef verify_endpoints(endpoints):\n    assert list(endpoints.values()) == [[1, 2, 3, 4]]\n")
+            env["UMBRIEL_SOCKET"] = str(base / "stale-umbriel.sock")
+            env["PATH"] = "/usr/bin:/bin"
             rolled_back = subprocess.check_output(
                 [sys.executable, str(entry), "timeout", "test"],
                 env=env, cwd=base, text=True, timeout=10,

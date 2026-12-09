@@ -65,6 +65,8 @@ class UmbrielVrrTest(unittest.TestCase):
 
             with (patch.dict("os.environ", environment, clear=True),
                   patch("backend.display_manager.select_backend", return_value=backend),
+                  patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+                  patch("backend.display_manager.verify_endpoints"),
                   patch("backend.display_manager.command"),
                   patch("backend.umbriel_write.command", return_value='{"valid":true,"diagnostics":[]}') as command,
                   patch("backend.umbriel_write.shutil.which", return_value="/test/wlr-randr"),

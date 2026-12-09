@@ -10,6 +10,7 @@ from .state import eligible, identity, matches, snapshot, validate_layout
 class HyprlandBackend:
     id = "hyprland"
     can_edit = True
+    can_edit_vrr = False
     profile_file = "profiles-hyprland.json"
     mirror_mode: MirrorMode = "native"
     timer_env = ("HYPRLAND_INSTANCE_SIGNATURE", "XDG_CONFIG_HOME", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")

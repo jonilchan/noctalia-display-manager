@@ -8,6 +8,7 @@ import time
 from .config_editor import Config, root_config
 from .interface import MirrorMode
 from .mirror import Mirror
+from .niri_config_evidence import can_verify, config_events, confirm_reload, journal_path, reload_current
 from .process import command
 from .state import matches, snapshot, validate_layout
 
@@ -84,6 +85,16 @@ class NiriBackend:
     def __init__(self, socket):
         self.session_key = socket
 
+    @property
+    def persistent(self):
+        try:
+            return can_verify(self.session_key, root_config())
+        except (OSError, ValueError, RuntimeError):
+            return False
+
+    def pending_persistent(self, pending):
+        return bool(pending.get("files"))
+
     def bind_runtime(self, path):
         self.mirror = Mirror(path, command)
 
@@ -108,31 +119,54 @@ class NiriBackend:
     def stage_config(self, changes, persisted, detected):
         if not changes:
             return [], {}
-        config = Config(root_config())
+        root = root_config()
+        if not can_verify(self.session_key, root):
+            return [], {}  # Session-only when the compositor's active path cannot be verified.
+        config = Config(root)
         updates, approvals = config.plan(persisted, detected)
         config.validate(updates)
         return approvals, fingerprints(config)
 
     def config_matches(self, files):
-        return fingerprints(Config(root_config())) == files
+        root = root_config()
+        return can_verify(self.session_key, root) and fingerprints(Config(root)) == files
 
     def persist(self, pending, record):
-        config = Config(root_config())
+        changed = {name: pending["desired"][name] for name in pending["changed"]}
+        if not self.pending_persistent(pending):
+            return changed
+        root = root_config()
+        config = Config(root)
         if fingerprints(config) != pending["files"]:
             raise ValueError("Configuration changed during preview")
-        changed = {name: pending["desired"][name] for name in pending["changed"]}
         updates, approvals = config.plan(pending["persisted"], self.outputs())
         if approvals != pending["approvals"]:
             raise ValueError("Configuration destination changed")
 
-        config.commit(updates, pending["id"], record)
-        time.sleep(.35)
-        for _ in range(8):
-            if matches(pending["desired"], snapshot(self.outputs())):
-                break
-            time.sleep(.15)
-        else:
-            raise ValueError("The reloaded configuration differs from the preview")
+        with config_events(self.session_key) as (pid, stream):
+            if journal_path(pid, root) is None:
+                raise ValueError("The running Niri instance has not confirmed this configuration path")
+
+            after = None
+
+            def record_verified(writes):
+                nonlocal after
+                if journal_path(pid, root) is None:
+                    raise ValueError("The active Niri configuration path changed before writing")
+                record(writes)
+                # Config.commit records the backups immediately before replacing the KDL.
+                # Older Niri watchers may report success before the last directory fsync.
+                after = time.monotonic_ns() // 1000
+
+            config.commit(updates, pending["id"], record_verified)
+            reload_current(self.session_key, pid)
+            if after is None:
+                raise ValueError("The configuration write was not recorded")
+            confirm_reload(stream, pid, root, after)
+            expected = {str(path): hashlib.sha256(updates.get(path, original).encode()).hexdigest()
+                        for path, original in config.sources.items()}
+            if fingerprints(Config(root)) != expected or not matches(pending["desired"], snapshot(self.outputs())):
+                raise ValueError("The reloaded configuration differs from the preview")
         return changed
 
     def after_restore_files(self, pending):

@@ -119,6 +119,8 @@ class SwayAdapterTest(unittest.TestCase):
                 return [{"success": True} for _ in args[0].split("; ")]
 
             with (patch("backend.display_manager.select_backend", return_value=backend),
+                  patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
+                  patch("backend.display_manager.verify_endpoints"),
                   patch("backend.display_manager.command") as timer, patch.object(backend, "ipc", side_effect=ipc),
                   patch.object(Session, "stop_timer")):
                 self.assertFalse(main("view")["capabilities"]["persist"])

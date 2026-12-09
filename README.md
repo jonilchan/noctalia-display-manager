@@ -10,8 +10,8 @@ Inspect and arrange Wayland displays from Noctalia. On backends that allow editi
 
 | Compositor | What the plugin can change | Duplication | VRR |
 | --- | --- | --- | --- |
-| [Niri](docs/setup.md#use-niri-displays) | Preview and save to KDL | Fullscreen window copy | Toggle on supported outputs |
-| [Hyprland](docs/setup.md#enable-hyprland-display-changes) | Opt-in editing and managed Lua | Native | Toggle on supported outputs |
+| [Niri](docs/setup.md#use-niri-displays) | Preview; save to KDL when verified | Fullscreen window copy | Toggle on supported outputs |
+| [Hyprland](docs/setup.md#enable-hyprland-display-changes) | Opt-in editing and managed Lua | Native | Not edited |
 | [Umbriel](docs/setup.md#use-umbriel-displays) | Read-only by default; opt in to session edits or managed TOML | Fullscreen window copy | Native policy selector |
 | [Sway](docs/setup.md#use-sway-or-scroll-displays) | Session-only editing and saved profiles | No | Toggle on supported outputs |
 | [Scroll](docs/setup.md#use-sway-or-scroll-displays) | Session-only editing; profiles separate from Sway | No | Toggle on supported outputs |

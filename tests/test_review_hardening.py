@@ -28,14 +28,16 @@ class ReviewHardeningTest(unittest.TestCase):
         self.backend = NiriBackend("test-niri")
         self.enter(patch("backend.display_manager.select_backend", return_value=self.backend))
         self.timer = self.enter(patch("backend.display_manager.command"))
+        self.enter(patch("backend.display_manager.capture_endpoints", return_value={"/fixture.sock": [1, 2, 3, 4]}))
+        self.enter(patch("backend.display_manager.verify_endpoints"))
         self.enter(patch.object(Session, "stop_timer"))
         self.session = Session(self.backend)
 
-    def interruption(self, before, now):
+    def interruption(self, before, desired, now):
         baseline = snapshot(before)
         self.session.record({
             "id": "test", "deadline": time.monotonic() + 15,
-            "before": baseline, "desired": baseline, "files": {},
+            "before": baseline, "desired": snapshot(desired), "files": {},
             "identities": {name: identity(output) for name, output in before.items()},
         })
         self.enter(patch.object(self.backend, "outputs", return_value=now))
@@ -43,7 +45,8 @@ class ReviewHardeningTest(unittest.TestCase):
     def test_interrupted_rollback_preserves_the_only_remaining_output(self):
         disabled = {**detected("DP-2", 1920), "logical": None, "current_mode": None}
         before = {"DP-1": detected("DP-1"), "DP-2": disabled}
-        self.interruption(before, {"DP-2": detected("DP-2")})
+        desired = {"DP-1": {**detected("DP-1"), "logical": None, "current_mode": None}, "DP-2": detected("DP-2")}
+        self.interruption(before, desired, {"DP-2": desired["DP-2"]})
         with patch("backend.niri.output_command") as ipc:
             result = main("view")
         ipc.assert_not_called()
@@ -79,7 +82,9 @@ class ReviewHardeningTest(unittest.TestCase):
         self.assertEqual([call.args for call in ipc.call_args_list[:2]], [("DP-2", "on"), ("DP-1", "off")])
 
     def test_kanshi_takeover_is_not_reported_as_restored_or_interrupted(self):
-        self.interruption({"DP-1": detected("DP-1")}, {"DP-1": detected("DP-1", 440)})
+        original = {"DP-1": detected("DP-1"), "DP-2": detected("DP-2", 1920)}
+        preview = {**original, "DP-1": detected("DP-1", -440)}
+        self.interruption(original, preview, {"DP-1": preview["DP-1"]})
         with patch.object(self.backend, "apply", side_effect=OutputManagerActive("Kanshi is managing the displays")):
             result = main("view")
         self.assertEqual(result["status"], "restore_blocked")
@@ -118,6 +123,21 @@ class ReviewHardeningTest(unittest.TestCase):
             self.assertNotEqual(result["topologyToken"], token)
             self.assertIsNone(result["pending"])
         self.timer.assert_not_called()
+
+    def test_pending_config_scope_and_keep_result_do_not_follow_later_capability_changes(self):
+        original = {"DP-1": detected("DP-1")}
+        desired = {"DP-1": detected("DP-1", 30)}
+        self.interruption(original, desired, desired)
+        pending = self.session.pending()
+        pending.update(changed=["DP-1"], approvals=[], unit="fixture")
+        self.session.record(pending)
+        with patch.object(NiriBackend, "persistent", True):
+            self.assertFalse(self.session.view()["capabilities"]["persist"])
+            self.session.keep(pending, False)
+            saved = self.session.view()
+        self.assertEqual(saved["status"], "saved")
+        self.assertTrue(saved["keptForSession"])
+        self.assertTrue(saved["capabilities"]["persist"])
 
     def test_draft_token_stable_on_refresh_and_inventory_reorder(self):
         outputs = {"DP-1": detected("DP-1"), "DP-2": detected("DP-2", 1920)}
