@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import re
 
-from .wlr_session import WlrSessionBackend, WlrSessionReader, owned_socket_identity
+from .wlr_session import AwakeWlrSessionBackend, WlrSessionReader, owned_socket_identity
 
 
 SIGNATURE = re.compile(r"mango-[1-9][0-9]*\.sock\Z")
@@ -37,23 +37,11 @@ class MangoReader(WlrSessionReader):
         super().__init__(socket, ipc_socket or "inventory")
 
 
-class MangoBackend(WlrSessionBackend, MangoReader):
+class MangoBackend(AwakeWlrSessionBackend, MangoReader):
     profile_file = "profiles-mango.json"
-    can_toggle_outputs = False
-    timer_env = (*WlrSessionBackend.timer_env, "MANGO_INSTANCE_SIGNATURE", "NOCTALIA_MANGO_EDIT")
+    timer_env = (*AwakeWlrSessionBackend.timer_env, "MANGO_INSTANCE_SIGNATURE", "NOCTALIA_MANGO_EDIT")
 
     def socket_identity(self):
         if self.ipc_socket is None:
             raise ValueError("An inherited Mango IPC socket is required to edit displays")
         return (*super().socket_identity(), *owned_socket_identity(self.ipc_socket, self.label))
-
-    def validate_inventory(self, detected):
-        # Mango's output-manager handler touches sleep bookkeeping even for
-        # protocol test requests; its advertised disabled flag also covers sleep.
-        if not detected or not all(output["enabled"] for output in detected.values()):
-            raise ValueError("Wake or enable all connected Mango displays before editing their layout")
-
-    def prepare_layout(self, desired, group, before, edits):
-        if any(desired[name]["enabled"] != before[name]["enabled"] for name in edits):
-            raise ValueError("Output enable/disable is not available in the Mango backend")
-        super().prepare_layout(desired, group, before, edits)

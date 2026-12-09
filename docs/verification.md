@@ -122,3 +122,15 @@ Use a Mango session with `wlr-randr` 0.5+ and a separate external monitor. Verif
 - Disconnect during a preview, then verify that the timer never crosses into a replacement Mango session. Inspect live modes with `wlr-randr --json`.
 
 Fixture tests are not evidence of a live Mango, hotplug, or hardware pass.
+
+
+## dwl on the N5100 (pending live acceptance)
+
+Use a stock build with its output-management protocol and `wlr-randr` 0.5+. If testing a patched build too, record which source revision and output patches were used.
+
+- Start Noctalia in dwl and verify the separate inventory/profile namespace. With no dwl marker and only a generic wlroots environment, the adapter must not claim the session.
+- With `NOCTALIA_DWL_EDIT=1`, preview position, scale, rotation and an advertised mode on awake outputs. Cancel, then repeat while closing Noctalia and verify a timeout with `wlr-randr --json`.
+- Sleep or disable one connected display before another preview. The plugin must refuse the batch before asking the compositor to test it.
+- Confirm a layout and restart dwl. Noctalia retains its own preset, but dwl still starts from its existing compiled configuration; no source file or binary changes.
+
+Fixture tests do not replace stock or patched dwl live testing.
