@@ -246,8 +246,14 @@ class Session:
     def view(self):
         detected = outputs()
         pending = self.pending()
-        return {"detected": detected, "current": snapshot(detected),
-                "pending": {key: pending[key] for key in ("id", "deadline", "approvals", "desired")} if pending else None,
+        public_pending = None
+        if pending:
+            public_pending = {key: pending[key] for key in ("id", "deadline", "approvals", "desired")}
+            public_pending["outputSetChanged"] = any(
+                state["enabled"] != pending["desired"][name]["enabled"]
+                for name, state in pending["before"].items()
+            )
+        return {"detected": detected, "current": snapshot(detected), "pending": public_pending,
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 

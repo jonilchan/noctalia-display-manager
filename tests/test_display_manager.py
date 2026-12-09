@@ -117,6 +117,19 @@ class ConfigTest(unittest.TestCase):
 
 
 class TransactionTest(unittest.TestCase):
+    def test_preview_flags_output_set_changes_for_confirmation_layer(self):
+        hardware = {"DP-1": detected("DP-1"), "DP-2": detected("DP-2", 1920)}
+        before = snapshot(hardware)
+        with tempfile.TemporaryDirectory() as runtime, patch.dict("os.environ", {
+            "XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"
+        }), patch("display_manager.outputs", return_value=hardware):
+            session = Session()
+            pending = {"id": "test", "deadline": 0, "approvals": [], "before": before}
+            session.record({**pending, "desired": {**before, "DP-2": {"enabled": False}}})
+            self.assertTrue(session.view()["pending"]["outputSetChanged"])
+            session.record({**pending, "desired": {**before, "DP-2": {**before["DP-2"], "x": 2000}}})
+            self.assertFalse(session.view()["pending"]["outputSetChanged"])
+
     def test_stale_timer_does_not_restore_new_transaction(self):
         with tempfile.TemporaryDirectory() as runtime, patch.dict("os.environ", {
             "XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"

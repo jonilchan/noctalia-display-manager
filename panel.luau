@@ -620,6 +620,10 @@ end
 
 render = function()
   if not opened then return end
+  if view.reviewOnOutputs then
+    panel.close()
+    return
+  end
   local names = sortedKeys(view.detected or {})
   if not selected or not (view.detected or {})[selected] then selected = names[1] end
   local pending = view.pending
@@ -717,7 +721,7 @@ end)
 
 function onOpen(context)
   opened = true
-  tab = context == "displays" and "displays" or "arrangement"
+  tab = if context == "displays" or context == "profiles" then context else "arrangement"
   render()
   send("view")
 end

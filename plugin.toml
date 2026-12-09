@@ -1,6 +1,6 @@
 id = "jonilchan/noctalia-display-manager"
 name = "Noctalia Display Manager"
-version = "0.3.1"
+version = "0.3.2"
 plugin_api = 43
 author = "jonilchan"
 license = "MIT"
@@ -39,3 +39,15 @@ margins = { bottom = 32, right = 32 }
 keyboard = "none"
 exclusive_zone = 0
 click_through = true
+
+[[layer]]
+id = "confirm"
+entry = "confirm.luau"
+layer = "overlay"
+output = "all"
+anchors = ["top", "right"]
+width = 448
+height = 0
+margins = { top = 44, right = 24 }
+keyboard = "on_demand"
+exclusive_zone = 0

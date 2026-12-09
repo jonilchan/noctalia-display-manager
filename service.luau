@@ -2,7 +2,8 @@ local helper = noctalia.pluginDir() .. "/display_manager.py"
 local dataDir = noctalia.pluginDataDir()
 local profilePath = dataDir and dataDir .. "/profiles.json"
 local view = {}
-local busy, refreshNeeded = false, false
+local busy, refreshNeeded = nil, false
+local queuedDecision, reviewId = nil, nil
 local expires, identifyUntil = nil, nil
 local profiles = {}
 local profileName = nil
@@ -16,16 +17,52 @@ if profilePath then
 end
 
 local function publish()
+  local pending = view.pending
+  view.reviewOnOutputs = pending ~= nil and
+    (pending.outputSetChanged == true or profileName ~= nil or pending.id == reviewId)
   noctalia.state.set("displayView", view)
+  if view.reviewOnOutputs then
+    if reviewId ~= pending.id then
+      reviewId = pending.id
+      noctalia.layer.show("confirm")
+    end
+  elseif reviewId then
+    reviewId = nil
+    noctalia.layer.hide("confirm")
+    local message = noctalia.tr("status." .. view.status)
+    if view.status == "saved" or view.status == "restored" then
+      noctalia.notify(message)
+    elseif view.status == "error" or view.status == "interrupted" or view.status == "restore_failed" then
+      noctalia.notifyError(message, view.detail)
+    end
+  end
 end
 
 local run
+local function drain()
+  if queuedDecision then
+    local decision = queuedDecision
+    queuedDecision = nil
+    if view.pending and view.pending.id == decision.payload.id then
+      run(decision.action, decision.payload)
+      return
+    end
+  end
+  if refreshNeeded then
+    refreshNeeded = false
+    run("view")
+  end
+end
 run = function(action, payload)
   if busy then
-    if action == "view" then refreshNeeded = true end
+    if action == "view" then
+      refreshNeeded = true
+    elseif busy == "view" and (action == "keep" or action == "restore") and not queuedDecision then
+      queuedDecision = { action = action, payload = payload }
+    end
     return
   end
-  busy = true
+  busy = action
   if action ~= "view" then
     view.status = "applying"
     view.detail = ""
@@ -35,7 +72,7 @@ run = function(action, payload)
   if payload then table.insert(args, noctalia.json.encode(payload)) end
   local started = noctalia.runAsync(args, function(result)
     local fresh = result.exitCode == 0 and noctalia.json.decode(result.stdout or "")
-    busy = false
+    busy = nil
     if type(fresh) == "table" then
       view = fresh
       if action == "keep" and view.status == "saved" then
@@ -64,25 +101,26 @@ run = function(action, payload)
       if action ~= "view" then
         -- Keep the error text while refreshing immediately after a failed action.
         local message = view.detail
-        busy = true
+        busy = "recover"
         if noctalia.runAsync({ "python3", helper, "view" }, function(updated)
-          busy = false
+          busy = nil
           local state = updated.exitCode == 0 and noctalia.json.decode(updated.stdout or "")
           if type(state) == "table" then view = state end
           expires = view.pending and (os.time() + view.pending.remaining) or nil
           view.status, view.detail = "error", message
           view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
           publish()
+          drain()
         end, 25000) then return end
-        busy = false
+        busy = nil
       end
     end
     view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
     publish()
-    if refreshNeeded then refreshNeeded = false; run("view") end
+    drain()
   end, 25000)
   if not started then
-    busy = false
+    busy = nil
     view.status = "error"
     publish()
   end

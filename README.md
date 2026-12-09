@@ -12,6 +12,7 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 - `panel`: display settings, topology and preview confirmation.
 - `open`: control-center shortcut that toggles the panel.
+- `confirm`: confirmation on active outputs when previewing a profile or changing which displays are enabled.
 - `identify`: temporary display number on each enabled output.
 - `service`: listens for output events and manages previews.
 
@@ -43,7 +44,7 @@ Open **Display Settings** to choose an output and edit its mode, refresh rate, s
 
 Select **Apply** at the bottom of Arrangement or Display Settings to preview the draft on the physical displays.
 
-Choose **Keep and save** within 15 seconds to persist the settings. **Restore** reverts the preview immediately. The user timer can restore the session even after closing Noctalia. If the driver or compositor loses IPC, recovery may require a TTY.
+When a profile or display enablement is previewed, the confirmation appears at the upper right of the active displays. Choose **Keep and save** within 15 seconds to persist the settings. **Restore** reverts the preview immediately. The user timer can restore the session even after closing Noctalia. If the driver or compositor loses IPC, recovery may require a TTY.
 
 Profiles support internal-only, external-only, extended, and user-saved arrangements. Apply a profile to preview it first. An unmatched output keeps its current settings. VRR uses the standard enabled and disabled modes.
 
