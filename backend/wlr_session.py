@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 import stat
 
-from .interface import MirrorMode
+from .interface import MirrorMode, OutputManagerActive
 from .polling import PollingOutputReader
 from .process import command
 from .state import geometry, identity, matches, mode_value, snapshot, validate_layout
@@ -115,7 +115,7 @@ class WlrSessionBackend(WlrSessionReader):
         if not touched:
             return []
         if kanshi_running():
-            raise ValueError(f"Kanshi is managing the displays; {self.label} changes were not applied")
+            raise OutputManagerActive("Kanshi is managing the displays")
         socket = self.socket_identity()
         if not best_effort and getattr(self, "preview_socket", socket) != socket:
             raise ValueError(f"The {self.label} session changed during preview")
@@ -131,8 +131,10 @@ class WlrSessionBackend(WlrSessionReader):
         argv = arguments(wanted, touched)
         command("wlr-randr", "--dryrun", *argv)
         fresh = self.outputs()
+        if kanshi_running():
+            raise OutputManagerActive("Kanshi is managing the displays")
         if (socket != self.socket_identity() or {name: identity(output) for name, output in fresh.items()} != ids
-                or not matches(actual, snapshot(fresh)) or kanshi_running()):
+                or not matches(actual, snapshot(fresh))):
             raise ValueError(f"{self.label} display state changed after the dry run")
         command("wlr-randr", *argv)
         return []

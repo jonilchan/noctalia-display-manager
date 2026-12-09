@@ -13,14 +13,37 @@ import uuid
 
 from .backends import select_backend
 from .config_editor import atomic, read
-from .interface import DisplayBackend, OutputReader
+from .interface import DisplayBackend, OutputManagerActive, OutputReader
 from .process import command
 from .state import eligible, identity, matches, save_values, snapshot, target_states
 
 
+class StaleDraft(ValueError):
+    pass
+
+
+def layout_token(backend, detected, current):
+    # Do not invalidate drafts for instantaneous VRR activity or mode-list ordering.
+    fields = ("enabled", "mode", "scale", "x", "y", "width", "height", "transform", "mirror")
+    context = {
+        "backend": [backend.id, backend.session_key],
+        "outputs": {name: [identity(output), {key: current[name].get(key) for key in fields}]
+                    for name, output in detected.items()},
+    }
+    return hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
+
+
+def timer_environment(keys):
+    env = {key: os.environ[key] for key in keys if os.environ.get(key) and key != "PATH"}
+    # User units may start with a different PATH and working directory.
+    env["PATH"] = os.pathsep.join(os.path.abspath(part) for part in os.get_exec_path())
+    return env
+
+
 def output_view(backend: OutputReader, detected):
     native_settings = getattr(backend, "native_settings", None)
-    return {"detected": detected, "current": snapshot(detected),
+    current = snapshot(detected)
+    return {"detected": detected, "current": current, "topologyToken": layout_token(backend, detected, current),
             "compositor": backend.id, "mirror": backend.mirror_view(detected),
             "capabilities": {"edit": backend.can_edit, "mirrorMode": backend.mirror_mode,
                              "persist": getattr(backend, "persistent", backend.can_edit),
@@ -82,8 +105,9 @@ class Session:
         subprocess.run(["systemctl", "--user", "stop", pending["unit"] + ".timer"],
                        capture_output=True, timeout=3, check=False)
 
-    def restore(self, pending):
+    def restore(self, pending, *, interrupted=False):
         failures = []
+        blocked = False
         for filename, change in reversed(list(pending.get("writes", {}).items())):
             path = Path(filename)
             try:
@@ -97,7 +121,13 @@ class Session:
             current = snapshot(detected)
             wanted = {name: state for name, state in pending["before"].items()
                       if name in detected and identity(detected[name]) == pending["identities"][name]}
+            missing = set(pending["before"]) - set(wanted)
             self.backend.adjust_restore(wanted, pending)
+            if not any(state["enabled"] for state in (current | wanted).values()):
+                active = next((name for name, state in current.items() if state["enabled"]), None)
+                if active is not None:
+                    wanted.pop(active, None)
+                    failures.append(f"Kept {active} enabled because no replacement display was available")
             affected = [name for name, state in wanted.items() if not matches({name: state}, current)]
             failures.extend(self.backend.apply(wanted, current, affected, best_effort=True))
             restored = self.detect()
@@ -107,12 +137,19 @@ class Session:
             if self.backend.mirror_mode == "window" and "mirrorBefore" in pending:
                 matching = {name for name in wanted if name in active and active[name]["enabled"]}
                 self.backend.apply_window_mirror(eligible(pending["mirrorBefore"], matching), restored)
-            missing = set(pending["before"]) - set(wanted)
             if missing:
                 failures.append("Disconnected or changed: " + ", ".join(sorted(missing)))
+        except OutputManagerActive as exc:
+            failures.append(str(exc))
+            blocked = True
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             failures.append(str(exc))
-        self.finish(pending, "restore_failed" if failures else "restored", "\n".join(failures))
+        if failures:
+            self.finish(pending, "restore_blocked" if blocked else "restore_failed", "\n".join(failures))
+        elif interrupted:
+            self.finish(pending, "interrupted", "Outputs or configuration changed during preview")
+        else:
+            self.finish(pending, "restored")
 
     def view(self):
         detected = self.detect()
@@ -148,10 +185,12 @@ class Session:
         atomic(entry, read(source.parent / entry.name))
         return entry
 
-    def preview(self, edits, *, profile=False, duplication=None, mirror_action=False) -> bool:
+    def preview(self, edits, *, profile=False, duplication=None, mirror_action=False, draft_token=None) -> bool:
         if self.pending():
             raise ValueError("A preview is already in progress")
         detected = self.detect()
+        if draft_token is not None and draft_token != layout_token(self.backend, detected, snapshot(detected)):
+            raise StaleDraft("Displays changed since the draft was created")
         before, desired = target_states(detected, edits, check_layout=False)
         mirror_before = self.backend.duplication(detected)
         enabled_after = {name for name, state in desired.items() if state["enabled"]}
@@ -176,7 +215,7 @@ class Session:
         try:
             command("systemd-run", "--user", "--quiet", f"--unit={unit}", "--on-active=15s",
                     "--timer-property=AccuracySec=100ms",
-                    *(f"--setenv={key}={os.environ[key]}" for key in self.backend.timer_env if os.environ.get(key)),
+                    *(f"--setenv={key}={value}" for key, value in timer_environment(self.backend.timer_env).items()),
                     sys.executable, str(rollback_entry), "timeout", transaction)
             armed = True
             self.backend.apply(desired, before, changed)
@@ -243,16 +282,22 @@ def main(action, raw=None):
             pending = None
         if action == "view":
             if pending and not session.preview_valid(pending):
-                session.restore(pending)
+                session.restore(pending, interrupted=True)
                 session.stop_timer(pending)
-                atomic(session.status, json.dumps({"status": "interrupted",
-                       "detail": "Outputs or configuration changed during preview"}))
-        elif action in ("preview", "preview-profile"):
+        elif action in ("preview", "preview-profile", "preview-draft"):
             request = json.loads(raw)
             profile = action == "preview-profile"
-            edits = request["edits"] if profile else request
+            draft = action == "preview-draft"
+            edits = request["edits"] if profile or draft else request
             duplication = (request.get("duplication") or None) if profile else None
-            if not session.preview(edits, profile=profile, duplication=duplication):
+            token = request.get("topologyToken") if draft else None
+            if draft and not isinstance(token, str):
+                raise ValueError("The display draft is missing its layout token")
+            try:
+                changed = session.preview(edits, profile=profile, duplication=duplication, draft_token=token)
+            except StaleDraft:
+                return {**session.view(), "status": "draft_stale", "detail": ""}
+            if not changed:
                 return {**session.view(), "status": "unchanged", "detail": ""}
         elif action == "mirror-start":
             if session.backend.mirror_mode == "none":

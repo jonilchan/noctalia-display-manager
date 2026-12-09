@@ -52,7 +52,10 @@
   "append_to": "Add output blocks to",
   "restore": "Restore",
   "keep": "Keep and save",
+  "restore_failed_hint": "Refresh the display list and verify the layout in your compositor before trying again.",
   "status": {
+    "restore_blocked": "Kanshi took over; the previous layout was not restored",
+    "draft_stale": "The displays changed. Review the layout and edit again.",
     "ready": "Ready",
     "applying": "Applying changes…",
     "preview": "Waiting for confirmation",
