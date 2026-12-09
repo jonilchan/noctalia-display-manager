@@ -249,6 +249,9 @@ class Session:
         public_pending = None
         if pending:
             public_pending = {key: pending[key] for key in ("id", "deadline", "approvals", "desired")}
+            remaining = max(0, math.ceil((pending["deadline"] - time.monotonic()) * 1000))
+            public_pending["remainingMs"] = remaining
+            public_pending["remaining"] = math.ceil(remaining / 1000)
             public_pending["outputSetChanged"] = any(
                 state["enabled"] != pending["desired"][name]["enabled"]
                 for name, state in pending["before"].items()
@@ -368,11 +371,7 @@ def main(action, raw=None):
                 session.stop_timer(pending)
         else:
             raise ValueError("Unknown action")
-        result = session.view()
-        pending = session.pending()
-        if pending:
-            result["pending"]["remaining"] = max(0, math.ceil(pending["deadline"] - time.monotonic()))
-        return result
+        return session.view()
 
 
 if __name__ == "__main__":

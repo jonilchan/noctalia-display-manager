@@ -117,6 +117,19 @@ class ConfigTest(unittest.TestCase):
 
 
 class TransactionTest(unittest.TestCase):
+    def test_preview_exposes_subsecond_time_for_confirmation_progress(self):
+        with tempfile.TemporaryDirectory() as runtime, patch.dict("os.environ", {
+            "XDG_RUNTIME_DIR": runtime, "NIRI_SOCKET": "/test/socket"
+        }), patch("display_manager.outputs", return_value={}):
+            session = Session()
+            session.record({"id": "test", "deadline": 3.875, "approvals": [], "before": {}, "desired": {}})
+            with patch("display_manager.time.monotonic", return_value=3.25):
+                pending = session.view()["pending"]
+                self.assertEqual((pending["remainingMs"], pending["remaining"]), (625, 1))
+            with patch("display_manager.time.monotonic", return_value=4):
+                pending = session.view()["pending"]
+                self.assertEqual((pending["remainingMs"], pending["remaining"]), (0, 0))
+
     def test_preview_flags_output_set_changes_for_confirmation_layer(self):
         hardware = {"DP-1": detected("DP-1"), "DP-2": detected("DP-2", 1920)}
         before = snapshot(hardware)

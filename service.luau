@@ -4,7 +4,7 @@ local profilePath = dataDir and dataDir .. "/profiles.json"
 local view = {}
 local busy, refreshNeeded = nil, false
 local queuedDecision, reviewId = nil, nil
-local expires, identifyUntil = nil, nil
+local expiresMs, identifyUntil = nil, nil
 local profiles = {}
 local profileName = nil
 local savedProfile = nil
@@ -14,6 +14,20 @@ local profileTopology = nil
 if profilePath then
   local raw = noctalia.readFile(profilePath)
   if raw then profiles = noctalia.json.decode(raw) or {} end
+end
+
+local function replaceView(fresh)
+  local previous = view.pending
+  local pending = fresh.pending
+  expiresMs = nil
+  if pending then
+    expiresMs = noctalia.nowMs() + (pending.remainingMs or pending.remaining * 1000)
+    if previous and previous.id == pending.id and previous.uiDeadlineMs then
+      expiresMs = math.min(expiresMs, previous.uiDeadlineMs)
+    end
+    pending.uiDeadlineMs = expiresMs
+  end
+  view = fresh
 end
 
 local function publish()
@@ -74,7 +88,7 @@ run = function(action, payload)
     local fresh = result.exitCode == 0 and noctalia.json.decode(result.stdout or "")
     busy = nil
     if type(fresh) == "table" then
-      view = fresh
+      replaceView(fresh)
       if action == "keep" and view.status == "saved" then
         savedProfile = profileName
         profileTopology = savedProfile and table.clone(view.detected) or nil
@@ -94,7 +108,6 @@ run = function(action, payload)
         if #changed > 0 then mismatch = table.concat(changed, ", ") end
       end
       if not view.pending then profileName = nil end
-      expires = view.pending and (os.time() + view.pending.remaining) or nil
     else
       view.status = "error"
       view.detail = result.stderr or ""
@@ -105,8 +118,7 @@ run = function(action, payload)
         if noctalia.runAsync({ "python3", helper, "view" }, function(updated)
           busy = nil
           local state = updated.exitCode == 0 and noctalia.json.decode(updated.stdout or "")
-          if type(state) == "table" then view = state end
-          expires = view.pending and (os.time() + view.pending.remaining) or nil
+          if type(state) == "table" then replaceView(state) end
           view.status, view.detail = "error", message
           view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
           publish()
@@ -276,13 +288,13 @@ function update()
     identifyUntil = nil
     noctalia.layer.hide("identify")
   end
-  if expires then
-    local remaining = math.max(0, expires - os.time())
+  if expiresMs then
+    local remaining = math.max(0, math.ceil((expiresMs - noctalia.nowMs()) / 1000))
     if view.pending and view.pending.remaining ~= remaining then
       view.pending.remaining = remaining
       publish()
     end
-    if remaining == 0 then expires = nil; run("view") end
+    if remaining == 0 then expiresMs = nil; run("view") end
   end
 end
 

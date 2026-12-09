@@ -16,6 +16,7 @@
 | Click Apply followed by Keep and save in the panel | Passed with pointer input on nested Niri. Apply changed the live position and left the included KDL unchanged. Keep and save wrote the position into the included file |
 | Open the separate Display Settings tab on a two-output fixture | Passed. All monitor controls fit above Apply, and a pointer click toggled VRR in the draft |
 | Confirm a profile preview after the original panel closes | Passed in nested Niri. The native confirmation layer remained visible, accepted a pointer click, saved the included configuration, and closed |
+| Animate the profile confirmation countdown between full seconds | Passed. Pixel samples taken during the same displayed second showed the progress bar shrinking. Restore and Keep and save both responded during animation |
 | Show the pending preview and countdown in Noctalia | Passed. See the linked countdown screenshot in the README |
 | Render the arrangement with two numbered outputs | Passed in nested Noctalia using fixture IPC data |
 | Drag a display into another display and release | Passed. The overlapping drop left the draft unchanged |
