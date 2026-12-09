@@ -90,3 +90,8 @@ Use an isolated Sway session or keep a TTY available. The first implementation i
 | Reapply a profile after a restart and toggle VRR on a capable output | Session settings and advertised capability are correct; the Sway config remains unchanged |
 
 The mocks exercise command ordering, rejection and rollback. They are not a live Sway or Scroll result.
+
+
+## Scroll on the N5100 (pending live acceptance)
+
+Follow the Sway runtime checklist in a separate Scroll session using `scrollmsg -t get_outputs`. Check that the panel uses the Scroll profile list, and that a timeout can restore the layout after the panel closes. Test on a Scroll Wayland session with both the standard socket and a custom `SCROLLSOCK` if used. Check that the Scroll config remains unchanged and a saved profile can be reapplied after restart. Do not treat Sway results or these Scroll IPC fixtures as a live Scroll pass.

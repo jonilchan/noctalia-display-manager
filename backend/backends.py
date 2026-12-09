@@ -5,6 +5,7 @@ from .hyprland import instance_path
 from .hyprland_adapter import HyprlandBackend
 from .interface import DisplayBackend, OutputReader
 from .niri import NiriBackend
+from .scroll import ScrollBackend, scroll_socket
 from .sway import SwayBackend, sway_socket
 from .umbriel import UmbrielBackend, session_socket
 from .umbriel_write import UmbrielWritableBackend, writable_session
@@ -15,8 +16,10 @@ def select_backend() -> DisplayBackend | OutputReader:
         return UmbrielWritableBackend(path) if writable_session(path) else UmbrielBackend(path)
     if instance := instance_path():
         return HyprlandBackend(instance)
+    if socket := scroll_socket():
+        return ScrollBackend(socket)
     if socket := sway_socket():
         return SwayBackend(socket)
     if socket := os.environ.get("NIRI_SOCKET"):
         return NiriBackend(socket)
-    raise ValueError("Run Noctalia in a supported Niri, Hyprland, Umbriel or Sway session")
+    raise ValueError("Run Noctalia in a supported Niri, Hyprland, Umbriel, Sway or Scroll session")
