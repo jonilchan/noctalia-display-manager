@@ -21,6 +21,7 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 - `niri` 25.11 or newer. Development and nested testing use Niri 26.04.
 - Noctalia 5 with plugin API 43 or newer. Development uses Noctalia 5.6.0.
+- Optional `wl-mirror` 0.18 or newer for display duplication.
 - `python3` 3.10 or newer and a working systemd user manager with `systemd-run` and `systemctl`. Install Python Pillow for the draggable arrangement canvas (for example, `python3-pillow` on Fedora).
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
@@ -60,6 +61,12 @@ binds {
     Mod+Shift+M { spawn "noctalia" "msg" "panel-toggle" "jonilchan/noctalia-display-manager:panel"; }
 }
 ```
+
+## Duplicate a display
+
+Enable two displays, open **Duplicate**, select a source and target, and click **Start duplication**. **Stop duplication** closes the mirror window. Disabling or unplugging either display also stops it.
+
+Niri exposes no native output-duplication mode. The plugin opens a fullscreen `wl-mirror` window on the target and preserves the source aspect ratio. Switching the target's workspace or entering Overview can hide the mirror. Duplication does not write display settings to KDL.
 
 ## Files
 

@@ -12,6 +12,7 @@ import time
 import uuid
 
 from config_editor import Config, atomic, read, root_config
+from mirror import Mirror
 
 
 TRANSFORMS = dict(zip(
@@ -197,6 +198,7 @@ class Session:
         self.marker = self.path / "pending.json"
         self.status = self.path / "status.json"
         self.saved = self.path / "saved.json"
+        self.mirror = Mirror(self.path, command)
 
     @contextmanager
     def lock(self):
@@ -257,6 +259,7 @@ class Session:
                 for name, state in pending["before"].items()
             )
         return {"detected": detected, "current": snapshot(detected), "pending": public_pending,
+                "mirror": self.mirror.view(detected),
                 "saved": json.loads(read(self.saved)) if self.saved.exists() else {},
                 **(json.loads(read(self.status)) if self.status.exists() else {"status": "ready"})}
 
@@ -279,7 +282,7 @@ class Session:
                    "identities": {name: identity(output) for name, output in detected.items()},
                    "files": fingerprints(config)}
         # Use a stable copy because the plugin store can replace the installed directory.
-        for script in ("display_manager.py", "config_editor.py"):
+        for script in ("display_manager.py", "config_editor.py", "mirror.py"):
             atomic(self.path / script, read(Path(__file__).with_name(script)))
         self.record(pending)
         armed = False
@@ -362,6 +365,13 @@ def main(action, raw=None):
         elif action == "preview":
             if not session.preview(json.loads(raw)):
                 return {**session.view(), "status": "unchanged", "detail": ""}
+        elif action == "mirror-start":
+            if pending:
+                raise ValueError("Finish confirming the display settings before starting a mirror")
+            request = json.loads(raw)
+            session.mirror.start(request["source"], request["target"], outputs())
+        elif action == "mirror-stop":
+            session.mirror.stop(session.mirror.state())
         elif action in ("keep", "restore"):
             request = json.loads(raw)
             if not pending or pending["id"] != request["id"]:

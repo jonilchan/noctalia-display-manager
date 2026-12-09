@@ -1,13 +1,13 @@
 id = "jonilchan/noctalia-display-manager"
 name = "Noctalia Display Manager"
-version = "0.3.6"
+version = "0.4.0"
 plugin_api = 43
 author = "jonilchan"
 license = "MIT"
 icon = "device-desktop"
 description = "Arrange Niri displays with a timed preview and safe, persistent configuration."
 tags = ["niri", "system", "bar", "panel", "service", "shortcut"]
-dependencies = ["niri", "systemd-run", "systemctl", "python3"]
+dependencies = ["niri", "systemd-run", "systemctl", "python3", "wl-mirror"]
 
 [[panel]]
 id = "panel"

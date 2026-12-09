@@ -67,5 +67,17 @@
   "apply_hint": "点击应用预览，确认后保存。",
   "will_enable": "将启用",
   "will_disable": "将关闭",
-  "loading_outputs": "正在读取显示器…"
+  "loading_outputs": "正在读取显示器…",
+  "mirror": "复制",
+  "mirror_window_hint": "目标屏通过全屏窗口显示复制画面，切换目标屏的工作区可能会隐藏画面。",
+  "mirror_source": "源显示器",
+  "mirror_target": "目标显示器",
+  "mirror_start": "开始复制",
+  "mirror_stop": "停止复制",
+  "mirror_running": "正在复制",
+  "mirror_missing": "安装 wl-mirror 后即可复制显示器。",
+  "mirror_needs_two": "请先在显示设置中启用两台显示器。",
+  "mirror_ended": "复制窗口已关闭。",
+  "mirror_disconnected": "有一台显示器已关闭或断开，复制已停止。",
+  "mirror_open_display": "打开显示设置"
 }

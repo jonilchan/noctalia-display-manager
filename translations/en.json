@@ -67,5 +67,17 @@
   "apply_hint": "Apply to preview. Confirm to save.",
   "will_enable": "Will turn on",
   "will_disable": "Will turn off",
-  "loading_outputs": "Reading displays…"
+  "loading_outputs": "Reading displays…",
+  "mirror": "Duplicate",
+  "mirror_window_hint": "The target shows a fullscreen copy. Switching its workspace can hide the copy.",
+  "mirror_source": "Source display",
+  "mirror_target": "Target display",
+  "mirror_start": "Start duplication",
+  "mirror_stop": "Stop duplication",
+  "mirror_running": "Duplicating",
+  "mirror_missing": "Install wl-mirror to duplicate a display.",
+  "mirror_needs_two": "Enable two displays in Display Settings to duplicate a display.",
+  "mirror_ended": "The mirror window was closed.",
+  "mirror_disconnected": "Duplication stopped because a display was disabled or disconnected.",
+  "mirror_open_display": "Open display settings"
 }

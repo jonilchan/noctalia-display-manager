@@ -2,6 +2,7 @@ local view, draft = {}, {}
 local selected, anchor, profile = nil, nil, nil
 local profileName, chosenInternal = "", nil
 local tab = "arrangement"
+local mirrorSource, mirrorTarget
 local revision, sequence = 0, 0
 local opened, approved = false, false
 local localError = nil
@@ -608,6 +609,63 @@ local function profiles(names)
   return section(tr("profiles"), card(children))
 end
 
+local function mirrorPage(names)
+  local info = view.mirror or {}
+  local children = { muted(tr("mirror_window_hint")) }
+  if info.status == "running" then
+    table.insert(children, field(tr("mirror_source"), label(info.source)))
+    table.insert(children, field(tr("mirror_target"), label(info.target)))
+    table.insert(children, row({
+      ui.label({ text = tr("mirror_running"), flexGrow = 1, fontWeight = "semibold" }),
+      button(tr("mirror_stop"), function() send("mirror-stop") end),
+    }))
+  elseif not info.available then
+    table.insert(children, label(tr("mirror_missing")))
+  else
+    local active = {}
+    for _, name in ipairs(names) do
+      if view.current[name].enabled then table.insert(active, name) end
+    end
+    if #active < 2 then
+      table.insert(children, label(tr("mirror_needs_two")))
+      for _, name in ipairs(names) do
+        if not view.current[name].enabled then
+          table.insert(children, ui.row({ justify = "end" }, {
+            button(tr("mirror_open_display"), function()
+              tab = "displays"
+              choose(name)
+            end),
+          }))
+          break
+        end
+      end
+    else
+      if not table.find(active, mirrorSource) then
+        local focused = noctalia.focusedOutputName()
+        mirrorSource = table.find(active, focused) and focused or active[1]
+      end
+      local targets = {}
+      for _, name in ipairs(active) do
+        if name ~= mirrorSource then table.insert(targets, name) end
+      end
+      if not table.find(targets, mirrorTarget) then mirrorTarget = targets[1] end
+      table.insert(children, field(tr("mirror_source"), select(active, table.find(active, mirrorSource) - 1,
+        function(i) mirrorSource = active[tonumber(i) + 1]; render() end, 210)))
+      table.insert(children, field(tr("mirror_target"), select(targets, table.find(targets, mirrorTarget) - 1,
+        function(i) mirrorTarget = targets[tonumber(i) + 1]; render() end, 210)))
+      table.insert(children, ui.row({ justify = "end" }, {
+        button(tr("mirror_start"), function()
+          send("mirror-start", { payload = { source = mirrorSource, target = mirrorTarget } })
+        end, true, true),
+      }))
+    end
+    if info.status == "ended" or info.status == "disconnected" then
+      table.insert(children, muted(tr(info.status == "ended" and "mirror_ended" or "mirror_disconnected")))
+    end
+  end
+  return section(tr("mirror"), card(children))
+end
+
 local function previewActions(pending)
   local waiting = view.status ~= "applying"
   local allowed = #(pending.approvals or {}) == 0 or approved
@@ -657,11 +715,14 @@ render = function()
     table.insert(children, profiles(names))
   elseif tab == "displays" then
     children = settingsPage(selected, names)
+  elseif tab == "mirror" then
+    table.insert(children, mirrorPage(names))
   else
     children = arrangement
   end
   local status = localError or view.status
-  if status and status ~= "ready" and status ~= "preview" and status ~= "applying" then
+  if status and status ~= "ready" and status ~= "preview" and status ~= "applying"
+      and (tab ~= "mirror" or status == "error") then
     local messages = { label(tr("status." .. status)) }
     if view.detail and view.detail ~= "" then table.insert(messages, muted(view.detail)) end
     table.insert(children, 1, card(messages))
@@ -684,8 +745,8 @@ render = function()
     table.insert(layout, previewActions(pending))
   else
     local tabs = {}
-    for _, name in ipairs({ "arrangement", "displays", "profiles" }) do
-      table.insert(tabs, ui.button({ text = tr(name), flexGrow = 1, controlSize = "sm",
+    for _, name in ipairs({ "arrangement", "displays", "profiles", "mirror" }) do
+      table.insert(tabs, ui.button({ text = tr(name), flexGrow = name == "displays" and 1.35 or 1, controlSize = "sm",
         variant = tab == name and "secondary" or "ghost", selected = tab == name,
         enabled = not busy, onClick = function()
           tab, localError = name, nil; render()
@@ -699,7 +760,7 @@ render = function()
     table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11,
       height = pending and 375 or 340 }, children))
   end
-  if not pending and tab ~= "profiles" and #names > 0 then
+  if not pending and (tab == "arrangement" or tab == "displays") and #names > 0 then
     local changed = next(draft) ~= nil
     local actions = { ui.spacer({ flexGrow = 1 }) }
     if changed then
@@ -735,7 +796,7 @@ function onOpen(context)
   local current = noctalia.state.get("displayView")
   if type(current) == "table" then view = current end
   panel.setWantsSecondTicks(true)
-  tab = if context == "displays" or context == "profiles" then context else "arrangement"
+  tab = if context == "displays" or context == "profiles" or context == "mirror" then context else "arrangement"
   render()
   send("view")
 end

@@ -18,6 +18,8 @@
 | Confirm a profile preview after the original panel closes | Passed in nested Niri. The native confirmation layer remained visible, accepted a pointer click, saved the included configuration, and closed |
 | Animate the profile confirmation countdown between full seconds | Passed. Pixel samples taken during the same displayed second showed the progress bar shrinking. Restore and Keep and save both responded during animation |
 | Return to Arrangement after visiting Display Settings | Passed. After a nine-second tab switch, the canvas retained its socket and displayed the same pixels on the first capture after returning |
+| Start and stop display duplication from the panel | Passed in nested Noctalia using a two-output Niri fixture and a real user-level systemd unit. The target and source arguments matched the selection, Stop stopped the unit, and the Niri configuration stayed unchanged |
+| Run wl-mirror against two physical displays | Pending. Fedora wl-mirror 0.18.5 was installed and its executable and fullscreen-target options checked |
 | Add the status-bar widget and click its monitor icon | Passed in nested Noctalia. One click opened the panel and a second click closed it |
 | Show the pending preview and countdown in Noctalia | Passed. See the linked countdown screenshot in the README |
 | Render the arrangement with two numbered outputs | Passed in nested Noctalia using fixture IPC data |

@@ -5,6 +5,7 @@ local view = {}
 local busy, refreshNeeded = nil, false
 local queuedDecision, reviewId = nil, nil
 local expiresMs, identifyUntil = nil, nil
+local mirrorRefreshAt = 0
 local profiles = {}
 local profileName = nil
 local savedProfile = nil
@@ -265,6 +266,8 @@ noctalia.state.watch("displayCommand", function(request)
     if not busy and not view.pending then useProfile(request.name, request.internal) end
   elseif request.action == "saveProfile" or request.action == "renameProfile" or request.action == "deleteProfile" then
     writeProfiles(request)
+  elseif request.action == "mirror-start" or request.action == "mirror-stop" then
+    run(request.action, request.payload)
   elseif request.action == "preview" or request.action == "view" or request.action == "keep" or request.action == "restore" then
     if request.action == "preview" then profileName = nil; mismatch = "" end
     run(request.action, request.payload)
@@ -284,7 +287,12 @@ function onIpc(event, payload)
 end
 
 function update()
-  if identifyUntil and noctalia.nowMs() >= identifyUntil then
+  local now = noctalia.nowMs()
+  if view.mirror and view.mirror.status == "running" and now >= mirrorRefreshAt and not busy then
+    mirrorRefreshAt = now + 2000
+    run("view")
+  end
+  if identifyUntil and now >= identifyUntil then
     identifyUntil = nil
     noctalia.layer.hide("identify")
   end
