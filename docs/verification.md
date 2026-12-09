@@ -10,6 +10,14 @@ See [the adapter capability matrix](#adapter-capability-matrix) before testing o
   Open a preview, close Noctalia, and verify that the timer restores the layout even if the user manager has environment from another compositor.
 - In a disposable Sway or Scroll session, replace the compositor at the same custom IPC socket during a preview.
   Old timers must not send layout commands to the new process.
+- During a multi-step Niri preview or rollback, replace the compositor between two commands. The next
+  write must be rejected on the connected socket even if the path was reused. Repeat for Niri's config reload,
+  Hyprland IPC and Umbriel native IPC. External clients (Sway/Scroll messages, wlr-randr and wl-mirror)
+  are checked at command boundaries; the plugin does not own those clients' socket connections.
+- Apply a saved layout with one known display unplugged and a different display connected. The floating
+  confirmation must separately show the missing saved display and the unmatched current one before Keep.
+- After a retryable restore failure, leave the panel open past the retry deadline. The retry button must
+  disappear on its own; changes to the other displays must not renew that deadline.
 - Preview a move on display A and use native settings to move B before cancelling.
   Rollback must leave the new position of B in place.
 - Start Niri with a separate active configuration. When the plugin is given a different KDL path or cannot verify

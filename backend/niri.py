@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import socket
 import subprocess
 import time
 
@@ -9,16 +10,73 @@ from .config_editor import Config, root_config
 from .interface import MirrorMode
 from .mirror import Mirror
 from .niri_config_evidence import can_verify, config_events, confirm_reload, journal_path, reload_current
-from .process import command
-from .state import matches, snapshot, validate_layout
+from .process import SocketBudget, command
+from .rollback_session import SessionReplaced, session_pinned, verify_connected
+from .state import TRANSFORMS, matches, snapshot, validate_layout
+
+
+def ipc(request):
+    path = os.environ["NIRI_SOCKET"]
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+        budget = SocketBudget(connection, 5)
+        budget.connect(path)
+        verify_connected(connection, path)
+        budget.sendall(json.dumps(request).encode() + b"\n")
+        raw = budget.readline(2 * 1024 * 1024)
+        if not raw.endswith(b"\n"):
+            raise ValueError("Niri returned an incomplete or oversized IPC reply")
+        reply = json.loads(raw)
+    if not isinstance(reply, dict) or "Ok" not in reply:
+        raise ValueError(f"Niri refused the IPC request: {reply}")
+    return reply["Ok"]
 
 
 def outputs():
+    if session_pinned():
+        return ipc("Outputs")["Outputs"]
     return json.loads(command("niri", "msg", "-j", "outputs"))
 
 
+def output_action(verb, *args):
+    # Niri 25.11+ uses externally tagged serde enums, not CLI argument strings.
+    if verb in ("on", "off"):
+        return verb.title()
+    if verb == "position":
+        return {"Position": {"position": {"Specific": {"x": args[-2], "y": args[-1]}}}}
+    if verb == "scale":
+        return {"Scale": {"scale": {"Specific": args[0]}}}
+    if verb == "transform":
+        transform = next((key for key, value in TRANSFORMS.items() if value == args[0]), None)
+        if transform is None:
+            raise ValueError(f"Unknown Niri transform: {args[0]}")
+        return {"Transform": {"transform": transform.removeprefix("_")}}
+    if verb == "mode":
+        size, refresh = args[0].split("@")
+        width, height = map(int, size.split("x"))
+        return {"Mode": {"mode": {"Specific": {"width": width, "height": height, "refresh": float(refresh)}}}}
+    raise ValueError(f"Unknown Niri output command: {verb}")
+
+
 def output_command(name, *args):
-    command("niri", "msg", "output", name, *map(str, args))
+    if not session_pinned():
+        return command("niri", "msg", "output", name, *map(str, args))
+    reply = ipc({"Output": {"output": name, "action": output_action(*args)}})
+    if reply != {"OutputConfigChanged": "Applied"}:
+        raise ValueError(f"Niri did not apply the output request for {name}: {reply}")
+
+
+def mirror_command(*args):
+    if not session_pinned():
+        return command(*args)
+    if args[:3] == ("niri", "msg", "-j") and args[3] in ("windows", "workspaces"):
+        kind = args[3].title()
+        return json.dumps(ipc(kind)[kind])
+    if args[:5] == ("niri", "msg", "action", "move-window-to-monitor", "--id"):
+        reply = ipc({"Action": {"MoveWindowToMonitor": {"id": int(args[5]), "output": args[6]}}})
+        if reply != "Handled":
+            raise ValueError("Niri did not move the mirror window")
+        return ""
+    return command(*args)
 
 
 def apply_states(wanted, current, touched, *, best_effort=False, record_step=None):
@@ -34,6 +92,8 @@ def apply_states(wanted, current, touched, *, best_effort=False, record_step=Non
                 if fields:
                     record_step(name, fields)
             output_command(name, *args)
+        except SessionReplaced:
+            raise
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             if not best_effort:
                 raise
@@ -57,6 +117,8 @@ def apply_states(wanted, current, touched, *, best_effort=False, record_step=Non
             observed = snapshot(outputs())
             if not any(state["enabled"] for other, state in observed.items() if other not in disabling):
                 raise ValueError("could not verify a replacement display before turning this one off")
+        except SessionReplaced:
+            raise
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             if not best_effort:
                 raise
@@ -126,7 +188,7 @@ class NiriBackend:
         return bool(pending.get("files"))
 
     def bind_runtime(self, path):
-        self.mirror = Mirror(path, command)
+        self.mirror = Mirror(path, mirror_command)
 
     def check_ready(self):
         pass

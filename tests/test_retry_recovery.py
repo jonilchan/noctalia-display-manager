@@ -45,9 +45,19 @@ class RetryRecoveryTest(unittest.TestCase):
         self.fail_once = True
         view = main("restore", request)
         self.assertEqual(view["status"], "restore_failed")
-        self.assertEqual(view["retryRestore"], {"id": p["id"]})
+        self.assertEqual(view["retryRestore"]["id"], p["id"])
+        self.assertGreater(view["retryRestore"]["remainingMs"], 0)
+        self.assertLessEqual(view["retryRestore"]["remainingMs"], 120_000)
         self.assertIsNone(self.session.pending())
         return request
+
+    def test_partial_profile_coverage_survives_a_new_view_request(self):
+        request = {"edits": {"DP-2": {"x": 2000}},
+                   "profileCoverage": {"missing": ["HDMI-A-1"], "unmatched": ["DP-1"]}}
+        opened = main("preview-profile", json.dumps(request))
+        current = main("view")
+        self.assertEqual(current["pending"]["id"], opened["pending"]["id"])
+        self.assertEqual(current["pending"]["profileCoverage"], request["profileCoverage"])
 
     def test_failed_recovery_records_positions_and_can_retry_after_restart(self):
         request = self.first_failure()

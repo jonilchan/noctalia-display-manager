@@ -49,6 +49,8 @@
   "rename_profile": "重命名",
   "delete_profile": "删除",
   "reset": "重置编辑",
+  "profile_preview_missing": "未找到的方案显示器（已跳过）：",
+  "profile_preview_unmatched": "当前其他显示器（不应用此方案）：",
   "unmatched": "未匹配的显示器：",
   "revert_in": "即将恢复，剩余",
   "append_to": "在以下文件添加输出配置",

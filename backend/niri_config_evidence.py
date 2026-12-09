@@ -9,6 +9,8 @@ import struct
 import subprocess
 import time
 
+from .rollback_session import SessionReplaced, verify_connected
+
 ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 LOAD_LOG = re.compile(r'\bniri_config: loaded config from (".*")$')
 MAX_IPC_LINE = 2 * 1024 * 1024
@@ -56,6 +58,7 @@ def connected(path):
     with socket.socket(socket.AF_UNIX) as sock:
         sock.settimeout(0.5)
         sock.connect(os.fspath(path))
+        verify_connected(sock, path)
         yield sock
 
 
@@ -134,6 +137,8 @@ def reload_current(path, pid):
                 return
             sock.sendall(b'{"Action":{"LoadConfigFile":{"path":null}}}\n')
             ConfigStream(sock).read(time.monotonic() + 0.5)
+    except SessionReplaced:
+        raise
     except (OSError, ValueError):
         pass
 

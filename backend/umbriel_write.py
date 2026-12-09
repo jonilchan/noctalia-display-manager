@@ -9,6 +9,7 @@ import time
 
 from .config_editor import atomic, read
 from .process import command
+from .rollback_session import external_ipc
 from .interface import MirrorMode
 from .umbriel_mirror import UmbrielMirror
 from .state import geometry, identity, matches, mode_value, snapshot, validate_layout
@@ -211,8 +212,8 @@ class UmbrielWritableBackend(UmbrielBackend):
             self.validate_targets(desired_layout, layout_edits, detected, restoring=best_effort)
             validate_layout(desired_layout)
             argv = arguments(desired_layout, layout_edits)
-            command("wlr-randr", "--dryrun", *argv)
-            command("wlr-randr", *argv)
+            external_ipc(command, "wlr-randr", "--dryrun", *argv)
+            external_ipc(command, "wlr-randr", *argv)
         return []
 
     def managed_candidate(self, changes, before, policies):

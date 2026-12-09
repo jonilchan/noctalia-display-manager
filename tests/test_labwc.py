@@ -123,6 +123,7 @@ class LabwcTest(unittest.TestCase):
                   patch("backend.wlr_session.command", side_effect=wlr_randr),
                   patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
                   patch("backend.display_manager.verify_endpoints"),
+                  patch("backend.rollback_session.verify_endpoints"),
                   patch("backend.display_manager.command") as timer, patch.object(Session, "stop_timer")):
                 pending = main("preview", '{"DP-1":{"x":20}}')["pending"]
                 self.assertEqual(timer.call_args.args[-2:], ("timeout", pending["id"]))

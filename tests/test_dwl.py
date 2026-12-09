@@ -89,6 +89,7 @@ class DwlTest(unittest.TestCase):
                   patch("backend.wlr_session.command", side_effect=wlr_randr),
                   patch("backend.display_manager.capture_endpoints", return_value={"/test/socket": [1, 2, 3, 4]}),
                   patch("backend.display_manager.verify_endpoints"),
+                  patch("backend.rollback_session.verify_endpoints"),
                   patch("backend.display_manager.command") as timer, patch.object(Session, "stop_timer")):
                 initial = main("view")
                 self.assertEqual(initial["profileFile"], "profiles-dwl.json")
