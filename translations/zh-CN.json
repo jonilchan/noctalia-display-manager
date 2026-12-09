@@ -1,4 +1,7 @@
 {
+  "keep_session": "仅保留到本次会话结束",
+  "apply_session_hint": "先预览，确认后仅在本次会话保留。",
+  "session_kept": "显示布局已在本次会话保留",
   "read_only_title": "只读显示信息",
   "read_only_detail": "当前后端还不能修改布局、方案或镜像。",
   "output_active": "已启用",

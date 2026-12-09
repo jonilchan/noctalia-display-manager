@@ -104,9 +104,9 @@ class UmbrielBackend:
         self.session_key = path
 
     @contextmanager
-    def request(self, payload):
+    def request(self, payload, *, timeout=5):
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(5)
+            connection.settimeout(timeout)
             connection.connect(self.session_key)
             connection.sendall(json.dumps(payload).encode() + b"\n")
             with connection.makefile("rb") as stream:

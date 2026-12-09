@@ -55,3 +55,20 @@ noctalia plugins lint .
 ```
 
 Run the official community validator from a staging directory whose immediate child is this plugin checkout.
+
+## Umbriel on the N5100 (pending live acceptance)
+
+Use a throwaway Umbriel configuration and keep a TTY available. Write access is opt-in (see the README). Use the laptop panel plus one external display; record the Umbriel, Noctalia and `wlr-randr` versions.
+
+| Test | Expected result |
+| --- | --- |
+| Read both outputs; unplug and reconnect the external display; let its DPMS sleep | Inventory refreshes; asleep and disabled are distinct |
+| Preview resolution/refresh, fractional scale, rotation and a negative coordinate; cancel | Umbriel reports the chosen preview, then the exact pre-preview layout |
+| Preview disabling one output; try disabling the last one | The first is recoverable; the last-output change is rejected before apply |
+| Close the panel and stop Noctalia during preview; wait 15 seconds | An independent timer restores the layout; verify with `umbriel outputs --json` |
+| Confirm without a managed include | The layout is kept only for this session; no TOML changes |
+| With a managed include, confirm and restart Umbriel | Only the dedicated include is changed; the layout survives the restart |
+| Edit the managed include externally, arrange a higher-priority conflict, or unplug a display during preview | No silent overwrite or false “saved”; restore surviving displays where possible |
+| Save a profile and apply it after changing layout | The saved layout is previewed; the existing layout can still be restored |
+
+Automated tests use fixtures and simulated commands; this matrix is not a live pass record.

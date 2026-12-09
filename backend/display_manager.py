@@ -21,7 +21,9 @@ from .state import eligible, identity, matches, save_values, snapshot, target_st
 def output_view(backend: OutputReader, detected):
     return {"detected": detected, "current": snapshot(detected),
             "compositor": backend.id, "mirror": backend.mirror_view(detected),
-            "capabilities": {"edit": backend.can_edit, "mirrorMode": backend.mirror_mode},
+            "capabilities": {"edit": backend.can_edit, "mirrorMode": backend.mirror_mode,
+                             "persist": getattr(backend, "persistent", backend.can_edit),
+                             "vrrEdit": getattr(backend, "can_edit_vrr", backend.can_edit)},
             "profileFile": backend.profile_file}
 
 

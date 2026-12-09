@@ -150,7 +150,7 @@ run = function(action, payload)
     view.profiles, view.activeProfile, view.profileMismatch = profiles, savedProfile, mismatch
     publish()
     if action == "keep" and view.status == "saved" then
-      noctalia.notify(noctalia.tr("status.saved"))
+      noctalia.notify(noctalia.tr((view.capabilities or {}).persist == false and "session_kept" or "status.saved"))
     end
     drain()
   end, 25000)
@@ -237,7 +237,8 @@ local function useProfile(which, internal)
       if name and not used[name] then
         used[name] = true
         resolved[entry.connector] = name
-        edits[name] = entry.state
+        edits[name] = table.clone(entry.state)
+        if (view.capabilities or {}).vrrEdit == false then edits[name].vrr = nil end
       else
         table.insert(missing, entry.connector)
       end
@@ -283,6 +284,7 @@ local function writeProfiles(request)
     for connector, output in pairs(view.detected or {}) do
       local state = table.clone(view.current[connector])
       state.width, state.height, state.mirror = nil, nil, nil
+      if (view.capabilities or {}).vrrEdit == false then state.vrr = nil end
       entries[connector] = { connector = connector, make = output.make, model = output.model,
         serial = output.serial, state = state }
     end

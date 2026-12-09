@@ -6,11 +6,12 @@ from .hyprland_adapter import HyprlandBackend
 from .interface import DisplayBackend, OutputReader
 from .niri import NiriBackend
 from .umbriel import UmbrielBackend, session_socket
+from .umbriel_write import UmbrielWritableBackend, writable_session
 
 
 def select_backend() -> DisplayBackend | OutputReader:
     if path := session_socket():
-        return UmbrielBackend(path)
+        return UmbrielWritableBackend(path) if writable_session(path) else UmbrielBackend(path)
     if instance := instance_path():
         return HyprlandBackend(instance)
     if socket := os.environ.get("NIRI_SOCKET"):

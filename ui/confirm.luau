@@ -67,7 +67,7 @@ render = function(now)
     fill = "primary", track = "outline_variant/0.35" }))
   table.insert(children, ui.row({ gap = 8, justify = "end" }, {
     ui.button({ key = "restore", text = tr("restore"), controlSize = "sm", enabled = ready, onClick = restore }),
-    ui.button({ key = "keep", text = tr("keep"), controlSize = "sm", variant = "primary",
+    ui.button({ key = "keep", text = tr((view.capabilities or {}).persist == false and "keep_session" or "keep"), controlSize = "sm", variant = "primary",
       enabled = ready and (#paths == 0 or approved), onClick = keep }),
   }))
   layer.render(ui.column({ gap = 9, padding = 14, radius = 14, fill = "surface_container",

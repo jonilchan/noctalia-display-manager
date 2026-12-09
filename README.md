@@ -1,6 +1,6 @@
 # Noctalia Display Manager
 
-Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend. Umbriel can show display information but cannot change the layout, save profiles or duplicate outputs.
+Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend. Umbriel reads displays by default and offers opt-in layout editing and persistence. Duplication and VRR editing are unavailable on its adapter.
 
 ![Arrangement tab with two test displays](docs/screenshots/panel.png)
 
@@ -26,9 +26,19 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
 
-### Inspect Umbriel displays
+### Use Umbriel displays
 
-Run Noctalia in the Umbriel session. The plugin reads Umbriel's local IPC and refreshes on output changes. It shows connected displays, modes and power state without writing TOML or applying changes. The usual display editing requirements above still apply to Niri and Hyprland.
+Run Noctalia inside the Umbriel session. Output inventory is read-only by default. To enable edits, install `wlr-randr` and start Noctalia with `NOCTALIA_UMBRIEL_EDIT=1` in the same standard Wayland session as Umbriel. The plugin previews changes and restores them if canceled or left unconfirmed for 15 seconds. Without an include, **Keep for this session** never writes Umbriel's config. Wake sleeping displays before changing the layout.
+
+For persistence, with Python 3.11 or newer, create a new dedicated `noctalia-displays.toml` containing the following first line:
+
+```toml
+# Managed by Noctalia Display Manager (Umbriel)
+```
+
+List it in the active Umbriel configuration's `[include.optional]` files and set `NOCTALIA_UMBRIEL_MANAGED_FILE` to its absolute path before starting Noctalia. Keep other output rules for the managed connectors out of higher-priority files and runtime overrides. The plugin validates the candidate, backs up the designated include and replaces only that file after confirmation. If Umbriel does not read the expected settings back, the plugin restores the file and attempts to restore the live layout. It never rewrites the main config.
+
+This adapter still needs live session acceptance. It does not edit adaptive sync or manage duplication, custom modes, or DPMS.
 
 ### Enable Hyprland display changes
 

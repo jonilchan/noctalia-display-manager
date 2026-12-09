@@ -595,7 +595,7 @@ local function settingsPage(name, names)
       table.insert(settings, field(tr("rotation"), select({ "0°", "90°", "180°", "270°" }, angle - 1,
         function(i) edit(name, "transform", transforms[tonumber(i) + 1]); render() end, 104)))
     end
-    if output.vrr_supported then
+    if output.vrr_supported and (view.capabilities or {}).vrrEdit ~= false then
       local vrr = if fields.vrr == nil then old.vrr else fields.vrr
       table.insert(settings, field(tr("vrr"), ui.toggle({ checked = vrr == true, onChange = function(value)
         edit(name, "vrr", value == "true"); render()
@@ -725,7 +725,7 @@ local function previewActions(pending)
     row({ ui.glyph({ name = "clock", size = 16, color = "primary" }),
       ui.label({ text = tr("revert_in") .. " " .. tostring(seconds) .. " s", flexGrow = 1, fontWeight = "semibold" }),
       button(tr("restore"), function() send("restore", { payload = { id = pending.id } }) end, waiting),
-      button(tr("keep"), function() send("keep", { payload = { id = pending.id, approved = approved } }) end,
+      button(tr((view.capabilities or {}).persist == false and "keep_session" or "keep"), function() send("keep", { payload = { id = pending.id, approved = approved } }) end,
         waiting and allowed, true),
     }),
     ui.progress({ height = 3, radius = 2, progress = math.clamp(seconds / 15, 0, 1),
@@ -845,7 +845,7 @@ render = function()
     local changed = next(draft) ~= nil
     local actions = { ui.spacer({ flexGrow = 1 }) }
     if changed then
-      actions[1] = ui.label({ text = tr("apply_hint"), fontSize = 11, maxLines = 2,
+      actions[1] = ui.label({ text = tr((view.capabilities or {}).persist == false and "apply_session_hint" or "apply_hint"), fontSize = 11, maxLines = 2,
         color = "on_surface_variant", flexGrow = 1 })
       table.insert(actions, iconButton("restore", tr("reset"), function()
         draft = {}; localError = nil; revision += 1; render()
