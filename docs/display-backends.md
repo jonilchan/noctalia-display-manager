@@ -12,4 +12,4 @@
 - Declare duplication as `none`, `window` (runtime only), or `native` (part of the preview). Do not claim support or persist settings before the adapter can independently restore them. Include every compositor environment value needed by the rollback process in `timer_env`.
 - Keep runtime code in the flat `backend/` package so it is included in the rollback copy. Add fixtures for output mapping and command differences, then test preview, cancel, timeout, persistence and hotplug on a real session.
 
-Umbriel belongs in the adapter layer; it is not registered or advertised as supported yet.
+Umbriel implements the `OutputReader` contract with `capabilities.edit = false`. Its [local IPC](https://docs.noctalia.dev/umbriel/ipc/) provides the output inventory and subscriptions; display writes, profiles and duplication are deliberately absent. Use a nested Umbriel/Noctalia session to validate real hotplug and DPMS before enabling edits.

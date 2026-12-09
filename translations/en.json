@@ -1,4 +1,11 @@
 {
+  "read_only_title": "Read-only display info",
+  "read_only_detail": "Layout, profiles and duplication can't be changed on this backend yet.",
+  "output_active": "Enabled",
+  "output_asleep": "Asleep",
+  "output_disabled": "Disabled",
+  "current_mode": "Current mode",
+  "available_modes": "Available modes",
   "title": "Display Manager",
   "refresh": "Refresh",
   "no_outputs": "No connected displays",

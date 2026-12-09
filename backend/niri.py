@@ -65,6 +65,7 @@ def fingerprints(config):
 
 class NiriBackend:
     id = "niri"
+    can_edit = True
     profile_file = "profiles.json"
     mirror_mode: MirrorMode = "window"
     timer_env = ("NIRI_SOCKET", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")

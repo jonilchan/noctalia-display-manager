@@ -1,4 +1,11 @@
 {
+  "read_only_title": "只读显示信息",
+  "read_only_detail": "当前后端还不能修改布局、方案或镜像。",
+  "output_active": "已启用",
+  "output_asleep": "息屏",
+  "output_disabled": "已禁用",
+  "current_mode": "当前模式",
+  "available_modes": "可用模式",
   "title": "显示器管理",
   "refresh": "刷新",
   "no_outputs": "没有已连接的显示器",

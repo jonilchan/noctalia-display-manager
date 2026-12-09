@@ -1,6 +1,6 @@
 # Noctalia Display Manager
 
-Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend.
+Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend. Umbriel can show display information but cannot change the layout, save profiles or duplicate outputs.
 
 ![Arrangement tab with two test displays](docs/screenshots/panel.png)
 
@@ -25,6 +25,10 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 - `python3` 3.10 or newer and a working systemd user manager with `systemd-run` and `systemctl`. Install Python Pillow for the draggable arrangement canvas (for example, `python3-pillow` on Fedora).
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
+
+### Inspect Umbriel displays
+
+Run Noctalia in the Umbriel session. The plugin reads Umbriel's local IPC and refreshes on output changes. It shows connected displays, modes and power state without writing TOML or applying changes. The usual display editing requirements above still apply to Niri and Hyprland.
 
 ### Enable Hyprland display changes
 

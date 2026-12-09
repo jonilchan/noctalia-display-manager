@@ -733,6 +733,33 @@ local function previewActions(pending)
   })
 end
 
+local function readOnlyOutputs(names)
+  local children = { card({ label(tr("read_only_title")), muted(tr("read_only_detail")) }) }
+  if #names == 0 then table.insert(children, card({ label(tr("no_outputs")) })) end
+  for _, name in ipairs(names) do
+    local output = view.detected[name]
+    local status = if not output.enabled then "output_disabled"
+      elseif not output.powered then "output_asleep" else "output_active"
+    local identity = table.concat({ output.make or "", output.model or "" }, " ")
+    local lines = { label(name .. " · " .. tr(status)) }
+    if identity:match("%S") then table.insert(lines, muted(identity)) end
+    if output.logical then
+      local geometry = output.logical
+      table.insert(lines, muted(string.format("%s×  ·  X %d  Y %d", geometry.scale, geometry.x, geometry.y)))
+    end
+    if output.current_mode ~= nil then
+      table.insert(lines, field(tr("current_mode"), label(modeString(output.modes[output.current_mode + 1]) .. " Hz")))
+    end
+    if #output.modes > 0 then
+      local modes = {}
+      for _, mode in ipairs(output.modes) do table.insert(modes, modeString(mode)) end
+      table.insert(lines, muted(tr("available_modes") .. " · " .. table.concat(modes, "  /  ")))
+    end
+    table.insert(children, card(lines))
+  end
+  return children
+end
+
 render = function()
   if not opened then return end
   if view.reviewOnOutputs then
@@ -743,8 +770,9 @@ render = function()
   if not selected or not (view.detected or {})[selected] then selected = names[1] end
   local pending = view.pending
   local busy = view.status == "applying"
-  local arrangement = not pending and selected and arrangementPage(selected, names) or {}
-  local showArrangement = tab == "arrangement" and not pending and not busy and selected ~= nil
+  local readOnly = (view.capabilities or {}).edit == false
+  local arrangement = not readOnly and not pending and selected and arrangementPage(selected, names) or {}
+  local showArrangement = not readOnly and tab == "arrangement" and not pending and not busy and selected ~= nil
   local children = {}
   if pending then
     table.insert(children, section(tr("arrangement"), diagram(names)))
@@ -758,6 +786,8 @@ render = function()
         field(tr("allow_additions"), ui.toggle({ checked = approved, enabled = not busy,
           onChange = function(value) approved = value == "true"; render() end })) }))
     end
+  elseif readOnly then
+    children = readOnlyOutputs(names)
   elseif #names == 0 then
     table.insert(children, card({ label(tr(view.detected and "no_outputs" or "loading_outputs")) }))
   elseif busy then
@@ -773,7 +803,7 @@ render = function()
   end
   local status = localError or view.status
   if status and status ~= "ready" and status ~= "preview" and status ~= "applying" and status ~= "saved"
-      and (tab ~= "mirror" or status == "error") then
+      and (readOnly or tab ~= "mirror" or status == "error") then
     local messages = { label(tr("status." .. status)) }
     if view.detail and view.detail ~= "" then table.insert(messages, muted(view.detail)) end
     table.insert(children, 1, card(messages))
@@ -794,7 +824,7 @@ render = function()
   local layout = { row(toolbar) }
   if pending then
     table.insert(layout, previewActions(pending))
-  else
+  elseif not readOnly then
     local tabs = {}
     for _, name in ipairs({ "arrangement", "displays", "profiles", "mirror" }) do
       table.insert(tabs, ui.button({ text = tr(name), flexGrow = name == "displays" and 1.35 or 1, controlSize = "sm",
@@ -811,7 +841,7 @@ render = function()
   if not showArrangement then
     table.insert(layout, ui.scroll({ key = pending and "preview" or tab, gap = 11, flexGrow = 1 }, children))
   end
-  if not pending and (tab == "arrangement" or tab == "displays") and #names > 0 then
+  if not readOnly and not pending and (tab == "arrangement" or tab == "displays") and #names > 0 then
     local changed = next(draft) ~= nil
     local actions = { ui.spacer({ flexGrow = 1 }) }
     if changed then

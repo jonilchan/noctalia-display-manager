@@ -19,10 +19,11 @@ local function mirrorIdentity()
 end
 
 local function replaceView(fresh, keptProfile)
-  if dataDir and fresh.profileFile and fresh.profileFile ~= view.profileFile then
-    profilePath = dataDir .. "/" .. fresh.profileFile
-    local raw = noctalia.readFile(profilePath)
+  if fresh.profileFile ~= view.profileFile then
+    profilePath = dataDir and fresh.profileFile and (dataDir .. "/" .. fresh.profileFile) or nil
+    local raw = profilePath and noctalia.readFile(profilePath)
     profiles = raw and noctalia.json.decode(raw) or {}
+    savedProfile, profileTopology, profileName, mismatch = nil, nil, nil, ""
   end
   local previous = view.pending
   local pending = fresh.pending
@@ -85,6 +86,7 @@ local function drain()
   end
 end
 run = function(action, payload)
+  if action ~= "view" and (view.capabilities or {}).edit == false then return end
   if busy then
     if action == "view" then
       refreshNeeded = true
@@ -169,7 +171,11 @@ end
 local function identify()
   local labels = {}
   for number, name in ipairs(sortedKeys(view.detected or {})) do
-    if view.current and view.current[name] and view.current[name].enabled then labels[name] = number end
+    local output = view.detected[name]
+    local current = view.current and view.current[name]
+    if output.powered ~= false and (output.enabled == true or (current and current.enabled)) then
+      labels[name] = number
+    end
   end
   if next(labels) then
     noctalia.state.set("identifyDisplays", labels)
@@ -179,6 +185,7 @@ local function identify()
 end
 
 local function useProfile(which, internal)
+  if (view.capabilities or {}).edit == false then return end
   local detected, current = view.detected or {}, view.current or {}
   local edits, missing = {}, {}
   local duplication = false
@@ -258,6 +265,7 @@ local function useProfile(which, internal)
 end
 
 local function writeProfiles(request)
+  if (view.capabilities or {}).edit == false then return end
   if not profilePath or busy or view.pending then return end
   local updated = table.clone(profiles)
   local name = request.name
