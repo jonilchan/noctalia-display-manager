@@ -26,6 +26,12 @@ Plugin ID: `jonilchan/noctalia-display-manager`.
 
 Run Noctalia inside the Niri session so that it inherits `NIRI_SOCKET`. If Niri starts with a nondefault configuration, export `NIRI_CONFIG` in the environment that starts Noctalia.
 
+### Use Sway displays
+
+Run Noctalia inside a Sway session with `swaymsg` available. The adapter reads output changes from `SWAYSOCK` and previews advertised modes, scale, rotation, position, and VRR on supported outputs. It uses the same 15-second timeout and per-compositor profiles. **Keep for this session** does not modify or reload the Sway config. After a session restarts, a saved profile can be reapplied from the panel.
+
+Sway configuration persistence, duplication, custom modes and DPMS edits are not supported in this stage. Scroll uses a related IPC but is not registered until it has its own acceptance checks.
+
 ### Use Umbriel displays
 
 Run Noctalia inside the Umbriel session. Output inventory is read-only by default. To enable edits, install `wlr-randr` and start Noctalia with `NOCTALIA_UMBRIEL_EDIT=1` in the same standard Wayland session as Umbriel. The plugin previews changes and restores them if canceled or left unconfirmed for 15 seconds. Without an include, **Keep for this session** never writes Umbriel's config. Wake sleeping displays before changing the layout.

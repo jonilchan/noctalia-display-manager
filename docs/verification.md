@@ -74,3 +74,19 @@ Use a throwaway Umbriel configuration and keep a TTY available. Write access is 
 | Save a profile and apply it after changing layout | The saved layout is previewed; the existing layout can still be restored |
 
 Automated tests use fixtures and simulated commands; this matrix is not a live pass record.
+
+
+## Sway on the N5100 (pending live acceptance)
+
+Use an isolated Sway session or keep a TTY available. The first implementation is session-only; keep a copy of the Sway configuration for a byte-for-byte check.
+
+| Test | Expected result |
+| --- | --- |
+| Read laptop and external displays, then unplug/reconnect and wake from DPMS | The inventory refreshes; asleep and disabled are separate |
+| Preview a supported fractional scale, rotation, negative position and non-integer refresh rate | Readback matches; Restore returns to the previous layout |
+| Preview swapping internal-only to external-only | The replacement is verified on before the other display is turned off |
+| Disable the final output, try a user-defined custom mode, or unplug the replacement during preview | The unsafe change is rejected or rolled back; no silent success |
+| Stop Noctalia mid-preview and wait 15 seconds | The timer restores the layout without needing the panel; verify through `swaymsg -t get_outputs` |
+| Reapply a profile after a restart and toggle VRR on a capable output | Session settings and advertised capability are correct; the Sway config remains unchanged |
+
+The mocks exercise command ordering, rejection and rollback. They are not a live Sway or Scroll result.
