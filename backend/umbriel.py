@@ -31,7 +31,7 @@ def session_socket():
         return None
 
 
-def read_reply(stream):
+def read_reply(stream, *, allow_error=False):
     line = stream.readline(MAX_REPLY + 1)
     if not line:
         return None
@@ -40,7 +40,7 @@ def read_reply(stream):
     result = json.loads(line)
     if not isinstance(result, dict):
         raise ValueError("Invalid Umbriel IPC reply")
-    if "err" in result:
+    if "err" in result and not allow_error:
         raise ValueError(f"Umbriel IPC: {result['err']}")
     return result
 
@@ -88,6 +88,7 @@ def normalize(inventory):
         adaptive_sync = device.get("adaptive_sync")
         outputs[name] = {"name": name, **{key: device.get(key) for key in ("make", "model", "serial")},
                          "enabled": enabled, "powered": powered, "logical": logical,
+                         "config_name": device.get("config_name"),
                          "modes": modes, "current_mode": current if enabled else None,
                          "vrr_supported": type(adaptive_sync) is bool, "vrr_enabled": adaptive_sync is True}
     return outputs
@@ -111,6 +112,16 @@ class UmbrielBackend:
             connection.sendall(json.dumps(payload).encode() + b"\n")
             with connection.makefile("rb") as stream:
                 yield connection, stream
+
+    def ipc(self, verb, args=(), *, allow_error=False, timeout=2):
+        request = {"cmd": verb}
+        if args:
+            request["args"] = args
+        with self.request(request, timeout=timeout) as (_, stream):
+            reply = read_reply(stream, allow_error=allow_error)
+            if reply is None:
+                raise ValueError("Umbriel disconnected before returning a reply")
+            return reply
 
     def outputs(self):
         with self.request({"cmd": "outputs"}) as (_, stream):

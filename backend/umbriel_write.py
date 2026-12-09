@@ -9,8 +9,11 @@ import time
 
 from .config_editor import atomic, read
 from .process import command
+from .interface import MirrorMode
+from .umbriel_mirror import UmbrielMirror
 from .state import geometry, identity, matches, mode_value, snapshot, validate_layout
 from .umbriel import UmbrielBackend, read_reply
+from .umbriel_vrr import POLICIES, VRR_KEYS, policy_snapshot, set_policy, vrr_changes
 
 try:
     import tomllib
@@ -18,7 +21,7 @@ except ImportError:  # Python 3.10 still supports session-only updates.
     tomllib = None
 
 MARKER = "# Managed by Noctalia Display Manager (Umbriel)"
-MANAGED_KEYS = {"enabled", "mode", "position", "scale", "transform"}
+MANAGED_KEYS = {"enabled", "mode", "position", "scale", "transform", "vrr"}
 
 
 def writable_session(path):
@@ -47,6 +50,17 @@ def policy(state):
         result.update(mode=state["mode"], position=[state["x"], state["y"]],
                       scale=state["scale"], transform=state["transform"])
     return result
+
+
+def layout_only(state):
+    return {key: value for key, value in state.items() if key not in (*VRR_KEYS, "vrr")}
+
+
+def managed_fields(name, state, before, policies):
+    fields = {} if matches({name: layout_only(state)}, before) else policy(state)
+    if name in policies:
+        fields["vrr"] = policies[name]["vrrPolicy"]
+    return fields
 
 
 def load_managed(path):
@@ -80,8 +94,10 @@ def render_managed(output):
 
 class UmbrielWritableBackend(UmbrielBackend):
     can_edit = True
+    mirror_mode: MirrorMode = "window"
     profile_file = "profiles-umbriel.json"
     can_edit_vrr = False
+    vrr_policies = POLICIES
     timer_env = ("NOCTALIA_UMBRIEL_EDIT", "NOCTALIA_UMBRIEL_MANAGED_FILE", "UMBRIEL_SOCKET",
                  "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "PATH")
 
@@ -95,19 +111,59 @@ class UmbrielWritableBackend(UmbrielBackend):
             raise ValueError("Set NOCTALIA_UMBRIEL_MANAGED_FILE to a dedicated absolute .toml include")
 
     def bind_runtime(self, path):
-        pass
+        self.mirror = UmbrielMirror(path, command, self.windows)
+
+    def windows(self):
+        return self.ipc("windows").get("ok")
 
     def check_ready(self):
         pass
 
+    def policy_ipc(self, verb, args):
+        return self.ipc(verb, args, allow_error=True, timeout=.4)
+
+    def outputs(self):
+        outputs = super().outputs()
+        candidates = [o for o in outputs.values() if o["enabled"] and o["vrr_supported"]]
+        for output in outputs.values():
+            output["vrrPolicyBackend"] = True
+        if not candidates:
+            return outputs
+        try:
+            response = self.policy_ipc("config-get", ["output"])
+            if response.get("err") == "unknown config key: output":
+                config = {}
+            else:
+                config = response.get("ok", {}).get("value")
+            if not isinstance(config, dict):
+                return outputs
+            for output in candidates:
+                config_name = output.get("config_name")
+                if config_name and sum((item.get("config_name") or "").lower() == config_name.lower()
+                                       for item in outputs.values()) != 1:
+                    continue
+                try:
+                    state = policy_snapshot(config, self.policy_ipc, output["name"], output.get("config_name"))
+                    output.update(state)
+                except (ValueError, OSError):
+                    continue
+        except (ValueError, OSError):
+            pass  # Layout can still be inspected when the policy query is unavailable.
+        return outputs
+
     def prepare_layout(self, desired, group, before, edits):
-        if group:
-            raise ValueError("Display duplication is unavailable on Umbriel")
         for name, edit in edits.items():
             state = desired[name]
             prior = before[name]
-            if "vrr" in edit and edit["vrr"] != prior.get("vrr"):
-                raise ValueError("Umbriel adaptive sync is read-only")
+            if "vrr" in edit:
+                raise ValueError("The boolean VRR switch is read-only on Umbriel; select a VRR policy")
+            if "vrrPolicy" in edit:
+                if not state["enabled"] or "vrrSelector" not in prior or edit["vrrPolicy"] not in POLICIES:
+                    raise ValueError(f"VRR policy is unavailable for {name}")
+                if edit["vrrPolicy"] != prior["vrrPolicy"]:
+                    if self.managed and prior["vrrOverride"]:
+                        raise ValueError(f"An existing runtime override controls VRR on {name}")
+                    state["vrrOverride"] = True
             if state["enabled"]:
                 if not .25 <= state["scale"] <= 4:
                     raise ValueError("Umbriel scale must be between 0.25 and 4")
@@ -143,14 +199,40 @@ class UmbrielWritableBackend(UmbrielBackend):
         self.validate_targets(wanted, touched, detected, restoring=best_effort)
         merged = {**observed, **wanted}
         validate_layout(merged)
-        argv = arguments(wanted, touched)
-        command("wlr-randr", "--dryrun", *argv)
-        command("wlr-randr", *argv)
+        initial_ids = {name: identity(output) for name, output in detected.items()}
+        policies = vrr_changes(observed, {name: wanted[name] for name in touched
+                                         if observed[name]["enabled"]})
+        for name, state in policies.items():
+            prior = observed[name]
+            if prior.get("vrrSelector") != state["vrrSelector"]:
+                raise ValueError(f"Umbriel VRR selector changed for {name}")
+            set_policy(self.policy_ipc, state["vrrSelector"], state["vrrPolicy"] if state["vrrOverride"] else None)
+        if policies:
+            detected = self.outputs()
+            if {name: identity(output) for name, output in detected.items()} != initial_ids:
+                raise ValueError("Umbriel outputs changed during the VRR update")
+            observed = snapshot(detected)
+        # Updating a native policy can cause Umbriel to reapply output config.
+        # Preserve layout decisions for the other outputs too, without rewriting their policies.
+        desired_layout = {**current, **wanted}
+        layout_edits = [name for name, state in desired_layout.items()
+                        if not matches({name: layout_only(state)}, observed)]
+        if layout_edits:
+            self.validate_targets(desired_layout, layout_edits, detected, restoring=best_effort)
+            validate_layout(desired_layout)
+            argv = arguments(desired_layout, layout_edits)
+            command("wlr-randr", "--dryrun", *argv)
+            command("wlr-randr", *argv)
         return []
 
-    def managed_candidate(self, changes):
+    def managed_candidate(self, changes, before, policies):
         source, prior = load_managed(self.managed)
-        updated = {**prior, **{name: policy(state) for name, state in changes.items()}}
+        updated = {name: values.copy() for name, values in prior.items()}
+        for name, state in changes.items():
+            selector = state.get("vrrSelector", name)
+            fields = managed_fields(name, state, before, policies)
+            if fields:
+                updated.setdefault(selector, {}).update(fields)
         candidate = render_managed(updated)
         with tempfile.TemporaryDirectory(prefix="noctalia-umbriel-") as temporary:
             path = Path(temporary) / "display.toml"
@@ -167,7 +249,8 @@ class UmbrielWritableBackend(UmbrielBackend):
         self.validate_targets(changes, changes, detected)
         if not self.managed or not changes:
             return [], {}
-        source, _ = self.managed_candidate(changes)
+        before = snapshot(detected)
+        source, _ = self.managed_candidate(changes, before, vrr_changes(before, changes))
         return [], {str(self.managed): hashlib.sha256(source.encode()).hexdigest()}
 
     def config_matches(self, files):
@@ -191,7 +274,8 @@ class UmbrielWritableBackend(UmbrielBackend):
             return changes  # Explicitly session-only.
         if not self.config_matches(pending["files"]):
             raise ValueError("The Umbriel managed file changed during preview")
-        source, candidate = self.managed_candidate(changes)
+        policies = vrr_changes(pending["before"], changes)
+        source, candidate = self.managed_candidate(changes, pending["before"], policies)
         if pending["files"] != {str(self.managed): hashlib.sha256(source.encode()).hexdigest()}:
             raise ValueError("The Umbriel managed file changed during validation")
         mode = self.managed.stat().st_mode & 0o777
@@ -203,19 +287,25 @@ class UmbrielWritableBackend(UmbrielBackend):
         if self.managed.is_symlink() or read(self.managed) != source:
             raise ValueError("The Umbriel managed file changed before saving")
         atomic(self.managed, candidate, mode)
+        expected = {name: state.copy() for name, state in pending["desired"].items()}
+        for name, state in policies.items():
+            set_policy(self.policy_ipc, state["vrrSelector"], None)
+            expected[name]["vrrOverride"] = False
         deadline = time.monotonic() + 2
         for _ in range(8):
             time.sleep(.15)
             try:
                 effective = all(time.monotonic() < deadline and
-                                self.config_value(name, key, timeout=min(.25, max(.01, deadline - time.monotonic()))) == value
-                                for name, state in changes.items() for key, value in policy(state).items())
+                                self.config_value(state.get("vrrSelector", name), key,
+                                                  timeout=min(.25, max(.01, deadline - time.monotonic()))) == value
+                                for name, state in changes.items()
+                                for key, value in managed_fields(name, state, pending["before"], policies).items())
             except (ValueError, OSError):
                 effective = False
             if effective:
                 detected = self.outputs()
                 if ({name: identity(output) for name, output in detected.items()} == pending["identities"]
-                        and matches(pending["desired"], snapshot(detected))):
+                        and matches(expected, snapshot(detected))):
                     return changes
             if time.monotonic() >= deadline:
                 break
@@ -226,18 +316,35 @@ class UmbrielWritableBackend(UmbrielBackend):
             time.sleep(.35)
 
     def adjust_restore(self, wanted, pending):
-        pass
+        candidates = vrr_changes(pending.get("before", {}), pending.get("desired", {}))
+        if not candidates:
+            return
+        observed = snapshot(self.outputs())
+        for name, new in candidates.items():
+            if name not in wanted or name not in observed:
+                continue
+            found = observed[name]
+            old = wanted[name]
+            # If another client changed the override since our preview, leave that policy alone.
+            # A removed override after managed-save failure is still part of our transaction.
+            if (found.get("vrrOverride") and
+                    (found.get("vrrPolicy"), found.get("vrrSelector")) not in
+                    ((new.get("vrrPolicy"), new.get("vrrSelector")),
+                     (old.get("vrrPolicy"), old.get("vrrSelector")))):
+                for key in VRR_KEYS:
+                    old.pop(key, None)
 
     def duplication(self, detected):
-        return None
+        return self.mirror.plan(detected)
 
     def check_group(self, group, enabled):
-        if group:
-            raise ValueError("Display duplication is unavailable on Umbriel")
-        return None
+        return self.mirror.check(group, enabled)
+
+    def mirror_view(self, detected):
+        return self.mirror.view(detected)
 
     def apply_window_mirror(self, group, detected):
-        raise ValueError("Display duplication is unavailable on Umbriel")
+        self.mirror.apply(group, detected)
 
     def stop_window_mirror(self):
-        raise ValueError("Display duplication is unavailable on Umbriel")
+        self.mirror.stop(self.mirror.state())

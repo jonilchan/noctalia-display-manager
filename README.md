@@ -1,6 +1,6 @@
 # Noctalia Display Manager
 
-Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend. Umbriel reads displays by default and offers opt-in layout editing and persistence. Duplication and VRR editing are unavailable on its adapter.
+Manage displays from a Noctalia panel. Choose an advertised mode, change scale or rotation, enable or disable an output, or drag displays into place. The plugin supports Niri and includes an opt-in Hyprland 0.57.2 backend. Umbriel reads displays by default and offers opt-in layout editing and persistence. It supports native VRR policy and optional window-based duplication.
 
 ![Arrangement tab with two test displays](docs/screenshots/panel.png)
 
@@ -38,7 +38,9 @@ For persistence, with Python 3.11 or newer, create a new dedicated `noctalia-dis
 
 List it in the active Umbriel configuration's `[include.optional]` files and set `NOCTALIA_UMBRIEL_MANAGED_FILE` to its absolute path before starting Noctalia. Keep other output rules for the managed connectors out of higher-priority files and runtime overrides. The plugin validates the candidate, backs up the designated include and replaces only that file after confirmation. If Umbriel does not read the expected settings back, the plugin restores the file and attempts to restore the live layout. It never rewrites the main config.
 
-This adapter still needs live session acceptance. It does not edit adaptive sync or manage duplication, custom modes, or DPMS.
+On outputs that expose VRR, **Display Settings** can choose Off, Always, Fullscreen on the active workspace, or Fullscreen on any workspace. The current adaptive-sync activity is shown separately. Preview uses only that output's scoped Umbriel runtime override; managed saves validate and persist the policy before removing the temporary override.
+
+Install `wl-mirror` for **Duplicate**. The plugin verifies a visible fullscreen window on each selected target before keeping its process. This is not native mirroring: changing workspaces may hide the copy. Custom modes and DPMS editing are not managed. Umbriel still needs live session acceptance.
 
 ### Enable Hyprland display changes
 

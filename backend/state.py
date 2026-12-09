@@ -26,7 +26,9 @@ def snapshot(detected):
         transform = TRANSFORMS.get(logical.get("transform"))
         if transform:
             state["transform"] = transform
-        if output.get("vrr_supported"):
+        if "vrrPolicy" in output:
+            state.update({key: output[key] for key in ("vrrPolicy", "vrrOverride", "vrrSelector")})
+        elif output.get("vrr_supported") and not output.get("vrrPolicyBackend"):
             state["vrr"] = output.get("vrr_enabled", False)
         if "mirror" in output:
             state["mirror"] = output["mirror"]
@@ -63,7 +65,7 @@ def target_states(detected, edits, *, check_layout=True):
     for name, edit in edits.items():
         if name not in detected:
             raise ValueError(f"Display disconnected: {name}")
-        if set(edit) - {"enabled", "mode", "scale", "x", "y", "transform", "vrr"}:
+        if set(edit) - {"enabled", "mode", "scale", "x", "y", "transform", "vrr", "vrrPolicy"}:
             raise ValueError(f"Unsupported display setting for {name}")
         if type(edit.get("enabled", True)) is not bool:
             raise ValueError("Invalid enabled value")
@@ -95,6 +97,8 @@ def target_states(detected, edits, *, check_layout=True):
             raise ValueError(f"Unknown transform for {name}")
         if "vrr" in edit and (type(edit["vrr"]) is not bool or not detected[name].get("vrr_supported")):
             raise ValueError(f"VRR unavailable for {name}")
+        if "vrrPolicy" in edit and ("vrrPolicy" not in old or not isinstance(edit["vrrPolicy"], str)):
+            raise ValueError(f"VRR policy unavailable for {name}")
         if detected[name].get("is_custom_mode") and state["mode"] != old.get("mode"):
             raise ValueError(f"Cannot replace a custom mode safely: {name}")
         try:

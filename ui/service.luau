@@ -239,6 +239,7 @@ local function useProfile(which, internal)
         resolved[entry.connector] = name
         edits[name] = table.clone(entry.state)
         if (view.capabilities or {}).vrrEdit == false then edits[name].vrr = nil end
+        if not current[name].vrrPolicy then edits[name].vrrPolicy = nil end
       else
         table.insert(missing, entry.connector)
       end
@@ -284,6 +285,7 @@ local function writeProfiles(request)
     for connector, output in pairs(view.detected or {}) do
       local state = table.clone(view.current[connector])
       state.width, state.height, state.mirror = nil, nil, nil
+      state.vrrSelector, state.vrrOverride = nil, nil
       if (view.capabilities or {}).vrrEdit == false then state.vrr = nil end
       entries[connector] = { connector = connector, make = output.make, model = output.model,
         serial = output.serial, state = state }

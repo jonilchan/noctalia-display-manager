@@ -595,7 +595,16 @@ local function settingsPage(name, names)
       table.insert(settings, field(tr("rotation"), select({ "0°", "90°", "180°", "270°" }, angle - 1,
         function(i) edit(name, "transform", transforms[tonumber(i) + 1]); render() end, 104)))
     end
-    if output.vrr_supported and (view.capabilities or {}).vrrEdit ~= false then
+    local policies = (view.capabilities or {}).vrrPolicies or {}
+    if old.vrrPolicy and #policies > 0 then
+      local values = {}
+      for _, policy in ipairs(policies) do table.insert(values, tr("vrr_policy." .. policy)) end
+      local index = table.find(policies, fields.vrrPolicy or old.vrrPolicy) or 1
+      table.insert(settings, field(tr("vrr"), select(values, index - 1, function(i)
+        edit(name, "vrrPolicy", policies[tonumber(i) + 1]); render()
+      end)))
+      table.insert(settings, muted(tr(output.vrr_enabled and "vrr_active" or "vrr_inactive")))
+    elseif output.vrr_supported and (view.capabilities or {}).vrrEdit ~= false then
       local vrr = if fields.vrr == nil then old.vrr else fields.vrr
       table.insert(settings, field(tr("vrr"), ui.toggle({ checked = vrr == true, onChange = function(value)
         edit(name, "vrr", value == "true"); render()
