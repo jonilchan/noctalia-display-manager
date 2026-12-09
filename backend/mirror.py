@@ -9,6 +9,7 @@ import time
 import uuid
 
 from .config_editor import atomic, read
+from .state import eligible, validate_plan
 
 
 def find_mirror():
@@ -23,28 +24,6 @@ def find_mirror():
 
 def active_names(detected):
     return {name for name, output in detected.items() if output.get("logical") is not None}
-
-
-def eligible(plan, active):
-    if not plan or plan["source"] not in active:
-        return None
-    targets = [name for name in plan["targets"] if name in active]
-    return {"source": plan["source"], "targets": targets} if targets else None
-
-
-def validate_plan(plan, active):
-    if not isinstance(plan, dict):
-        raise ValueError("Invalid duplication group")
-    source, targets = plan.get("source"), plan.get("targets")
-    if not isinstance(source, str) or not isinstance(targets, list) or not targets:
-        raise ValueError("Select a source and at least one target display")
-    if any(not isinstance(name, str) for name in targets):
-        raise ValueError("Invalid duplication target")
-    if source in targets or len(targets) != len(set(targets)):
-        raise ValueError("Source and target displays must be distinct")
-    if not {source, *targets} <= active:
-        raise ValueError("Every display in the duplication group must be enabled")
-    return {"source": source, "targets": sorted(targets)}
 
 
 class Mirror:

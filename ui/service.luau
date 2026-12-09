@@ -19,8 +19,8 @@ local function mirrorIdentity()
 end
 
 local function replaceView(fresh, keptProfile)
-  if dataDir and fresh.compositor ~= view.compositor then
-    profilePath = dataDir .. (fresh.compositor == "hyprland" and "/profiles-hyprland.json" or "/profiles.json")
+  if dataDir and fresh.profileFile and fresh.profileFile ~= view.profileFile then
+    profilePath = dataDir .. "/" .. fresh.profileFile
     local raw = noctalia.readFile(profilePath)
     profiles = raw and noctalia.json.decode(raw) or {}
   end
@@ -48,7 +48,7 @@ local function publish()
   local pending = view.pending
   view.reviewOnOutputs = pending ~= nil and
     (pending.outputSetChanged == true or pending.profile == true or profileName ~= nil or pending.id == reviewId
-      or (view.compositor == "hyprland" and pending.duplicationChanged == true))
+      or ((view.capabilities or {}).mirrorMode == "native" and pending.duplicationChanged == true))
   noctalia.state.set("displayView", view)
   if view.reviewOnOutputs then
     if reviewId ~= pending.id then

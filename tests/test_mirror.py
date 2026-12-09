@@ -111,10 +111,10 @@ class ProfileDuplicationTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory, "NIRI_SOCKET": "/test", "WAYLAND_DISPLAY": "test"}),
-            patch("backend.display_manager.outputs", return_value=hardware),
-            patch("backend.display_manager.Config") as config,
+            patch("backend.niri.outputs", return_value=hardware),
+            patch("backend.niri.Config") as config,
             patch("backend.display_manager.command") as command,
-            patch("backend.display_manager.Mirror") as mirror_class,
+            patch("backend.niri.Mirror") as mirror_class,
             patch.object(Session, "stop_timer"),
         ):
             session = Session()
@@ -144,9 +144,9 @@ class ProfileDuplicationTest(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as directory,
             patch.dict("os.environ", {"XDG_RUNTIME_DIR": directory, "NIRI_SOCKET": "/test", "WAYLAND_DISPLAY": "test"}),
-            patch("backend.display_manager.outputs", return_value=hardware),
+            patch("backend.niri.outputs", return_value=hardware),
             patch("backend.display_manager.command"),
-            patch("backend.display_manager.Mirror") as mirror_class,
+            patch("backend.niri.Mirror") as mirror_class,
         ):
             session = Session()
             mirror = mirror_class.return_value

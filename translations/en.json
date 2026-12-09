@@ -81,6 +81,7 @@
   "mirror_start": "Start duplication",
   "mirror_stop": "Stop duplication",
   "mirror_running": "Duplicating",
+  "mirror_unsupported": "Display duplication is not supported by this compositor.",
   "mirror_missing": "Install wl-mirror to duplicate a display.",
   "mirror_needs_two": "Enable two displays in Display Settings to duplicate a display.",
   "mirror_ended": "The mirror window was closed.",

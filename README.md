@@ -94,6 +94,7 @@ Saving a custom profile records the active duplication group. Hyprland shows the
 - The timer and preview use a private per-session directory in `$XDG_RUNTIME_DIR`.
 
 See [the verification notes](docs/verification.md) for the test matrix and hardware coverage.
+See [the display backend architecture](docs/display-backends.md) for the adapter contract.
 
 ## Development
 
