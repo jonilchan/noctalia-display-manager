@@ -1,6 +1,6 @@
 # Verification
 
-See [the adapter capability matrix](#adapter-capability-matrix) before running the N5100 checks.
+See [the adapter capability matrix](#adapter-capability-matrix) before testing on real hardware.
 
 ## Rollback and hotplug regression checks
 
@@ -84,7 +84,7 @@ noctalia plugins lint .
 
 Run the official community validator from a staging directory whose immediate child is this plugin checkout.
 
-## Umbriel on the N5100 (pending live acceptance)
+## Umbriel hardware testing (pending)
 
 Use a throwaway Umbriel configuration and keep a TTY available. Write access is opt-in (see the README). Use the laptop panel plus one external display; record the Umbriel, Noctalia and `wlr-randr` versions.
 
@@ -104,7 +104,7 @@ Use a throwaway Umbriel configuration and keep a TTY available. Write access is 
 Automated tests use fixtures and simulated commands; this matrix is not a live pass record.
 
 
-## Sway on the N5100 (pending live acceptance)
+## Sway hardware testing (pending)
 
 Use an isolated Sway session or keep a TTY available. The first implementation is session-only; keep a copy of the Sway configuration for a byte-for-byte check.
 
@@ -120,12 +120,12 @@ Use an isolated Sway session or keep a TTY available. The first implementation i
 The mocks exercise command ordering, rejection and rollback. They are not a live Sway or Scroll result.
 
 
-## Scroll on the N5100 (pending live acceptance)
+## Scroll hardware testing (pending)
 
 Follow the Sway runtime checklist in a separate Scroll session using `scrollmsg -t get_outputs`. Check that the panel uses the Scroll profile list, and that a timeout can restore the layout after the panel closes. Test on a Scroll Wayland session with both the standard socket and a custom `SCROLLSOCK` if used. Check that the Scroll config remains unchanged and a saved profile can be reapplied after restart. Do not treat Sway results or these Scroll IPC fixtures as a live Scroll pass.
 
 
-## Labwc on the N5100 (pending live acceptance)
+## Labwc hardware testing (pending)
 
 Use `wlr-randr` 0.5 or newer, a laptop panel plus external monitor, and a spare TTY. Check both default read-only and opt-in edit mode.
 
@@ -140,7 +140,7 @@ Use `wlr-randr` 0.5 or newer, a laptop panel plus external monitor, and a spare 
 The package JSON, command arguments and rollback were exercised with fixtures. Live Labwc and physical hardware remain untested.
 
 
-## Mango on the N5100 (pending live acceptance)
+## Mango hardware testing (pending)
 
 Use a Mango session with `wlr-randr` 0.5+ and a separate external monitor. Verify the default inventory with no opt-in, then exercise edits with `NOCTALIA_MANGO_EDIT=1`.
 
@@ -152,7 +152,7 @@ Use a Mango session with `wlr-randr` 0.5+ and a separate external monitor. Verif
 Fixture tests are not evidence of a live Mango, hotplug, or hardware pass.
 
 
-## dwl on the N5100 (pending live acceptance)
+## dwl hardware testing (pending)
 
 Use a stock build with its output-management protocol and `wlr-randr` 0.5+. If testing a patched build too, record which source revision and output patches were used.
 
@@ -164,7 +164,7 @@ Use a stock build with its output-management protocol and `wlr-randr` 0.5+. If t
 Fixture tests do not replace stock or patched dwl live testing.
 
 
-## KDE Plasma Wayland on the N5100 (pending live acceptance)
+## KDE Plasma Wayland hardware testing (pending)
 
 Use Plasma 6 Wayland with `kscreen-doctor`, and install the KScreen settings module to test the shortcut. Compare the panel with `kscreen-doctor --json` while changing scale, rotation, or mode from KDE System Settings. Verify unplug/connect, existing duplication, and the configured VRR policy. A disabled display should be retained, a disconnected one excluded, and X11 should not activate this adapter. The shortcut must open native Display Settings; the plugin must not send output set commands or touch `kwinoutputconfig.json`.
 
