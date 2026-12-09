@@ -11,7 +11,7 @@ dependencies = ["systemd-run", "systemctl", "python3"]
 
 [[panel]]
 id = "panel"
-entry = "panel.luau"
+entry = "ui/panel.luau"
 width = 568
 height = 640
 placement = "floating"
@@ -21,19 +21,19 @@ capture_keys = ["Tab", "Backtab", "Shift+Tab", "Escape"]
 
 [[service]]
 id = "service"
-entry = "service.luau"
+entry = "ui/service.luau"
 
 [[widget]]
 id = "widget"
-entry = "widget.luau"
+entry = "ui/widget.luau"
 
 [[shortcut]]
 id = "open"
-entry = "shortcut.luau"
+entry = "ui/shortcut.luau"
 
 [[layer]]
 id = "identify"
-entry = "identify.luau"
+entry = "ui/identify.luau"
 layer = "overlay"
 output = "all"
 anchors = ["bottom", "right"]
@@ -46,7 +46,7 @@ click_through = true
 
 [[layer]]
 id = "confirm"
-entry = "confirm.luau"
+entry = "ui/confirm.luau"
 layer = "overlay"
 output = "all"
 anchors = ["top", "right"]
