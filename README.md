@@ -38,6 +38,12 @@ Start Noctalia inside Mango with `wlr-randr` 0.5 or newer. The plugin lists disp
 
 Wake and enable all connected outputs before previewing. Mango reports both a sleeping output and a disabled one as disabled in this output protocol, so the plugin does not change enablement or use the built-in screen-switch presets. Saved layout profiles are separate from Labwc. Kanshi blocks edits, and the adapter does not manage mirror, VRR, DPMS, or custom modes.
 
+### Use dwl displays
+
+Start Noctalia inside dwl with `wlr-randr` 0.5 or newer. The session must identify itself as `dwl` through `XDG_CURRENT_DESKTOP` or `XDG_SESSION_DESKTOP`. If the launcher does not set either, set `XDG_CURRENT_DESKTOP=dwl` when starting Noctalia in that session. The stock output-management protocol is used; no dwl window IPC patch is needed.
+
+Inventory is read-only unless `NOCTALIA_DWL_EDIT=1`. With editing enabled you can preview mode, refresh rate, scale, rotation, and position for already-active displays. Wake or enable every connected display first: the stock output apply can reset sleep bookkeeping even for other heads. Confirmation applies only to the session and leaves `config.h` untouched. Output on/off, DPMS, mirroring, VRR edits and custom modes are not exposed.
+
 ### Use Sway or Scroll displays
 
 Run Noctalia inside Sway with `swaymsg`, or inside Scroll with `scrollmsg`. The adapter uses `SWAYSOCK` or `SCROLLSOCK` respectively and previews advertised modes, scale, rotation, position, and VRR on supported outputs. Scroll’s standard socket advertised through `SWAYSOCK` also works; profiles and rollback state are separate. It uses the same 15-second timeout and per-compositor profiles. **Keep for this session** does not modify or reload either compositor’s config. After a session restarts, a saved profile can be reapplied from the panel.

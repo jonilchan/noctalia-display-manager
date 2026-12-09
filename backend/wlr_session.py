@@ -177,3 +177,18 @@ class WlrSessionBackend(WlrSessionReader):
 
     def stop_window_mirror(self):
         raise ValueError(f"Display duplication is unavailable on {self.label}")
+
+
+class AwakeWlrSessionBackend(WlrSessionBackend):
+    """Only edit heads already on when the compositor conflates sleep with disable."""
+
+    can_toggle_outputs = False
+
+    def validate_inventory(self, detected):
+        if not detected or not all(output["enabled"] for output in detected.values()):
+            raise ValueError(f"Wake or enable all connected {self.label} displays before editing their layout")
+
+    def prepare_layout(self, desired, group, before, edits):
+        if any(desired[name]["enabled"] != before[name]["enabled"] for name in edits):
+            raise ValueError(f"Output enable/disable is not available in the {self.label} backend")
+        super().prepare_layout(desired, group, before, edits)
