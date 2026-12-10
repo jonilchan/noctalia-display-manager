@@ -1,13 +1,36 @@
 # Verification
 
-See [local compositor testing](local-compositor-testing.md) for the nested runner and [the adapter capability matrix](#adapter-capability-matrix) before testing on real hardware.
+See [local compositor testing](local-compositor-testing.md) for smoke test commands and [compositor support](../README.md#compositor-support) for the features available on each backend.
+
+## Regression suite on 2026-12-10
+
+All 150 automated tests passed with Luau 0.749 on PATH and local Unix sockets available.
+`noctalia plugins lint .` passed with Noctalia 5.6.0. No compositor was run for this check.
+
+## Release candidate install on 2026-12-10
+
+The 0.6.7 candidate archive passed the community policy validator and Noctalia plugin lint.
+All 150 automated tests also passed from a fresh extraction of the archive.
+
+- In a fresh Fedora 45 VM with Niri 26.04 and Noctalia 5.6.0, a local source using the
+  extracted candidate discovered and enabled the plugin. The panel opened through IPC,
+  the bar widget, and the Control Center shortcut. Both UI entries were clicked.
+- With the connected VirtIO DRM output at 1280 × 800, **Apply** in the panel previewed
+  125% scale. After Noctalia exited, native Niri IPC reported scale 1.25 → 1.0 and
+  logical size 1024 × 640 → 1280 × 800 after about 15 seconds. The user journal
+  recorded the independent rollback service starting.
+- The updated smoke runner passed inventory, Restore, and timer rollback in the same
+  VM with `--current-session --require-preview`. Both cycles read back scale 1.0 → 1.25 → 1.0.
+- A follow-up in the same VM verified that all four English tab labels fit at the
+  default panel width. Clicking between Arrangement and Display Settings changed the
+  active tab and kept both labels fully visible.
 
 ## Local smoke test on 2026-12-09
 
 The Fedora 45 host was running Niri 26.04. A standalone nested Niri check verified scale 1.0 → 1.25 and native readback of 1.0 after the 15-second timer.
 
 - Sway 1.12 and the Scroll Fedora package 1.12.22 (reports 1.13-dev) listed two nested outputs. The edit was refused because the current mode was custom.
-- Labwc 0.20.2, Mango 0.19.13 and Umbriel 1.0.0 (nightly build from 2026-12-08) listed two nested outputs and reported read-only by default. With editing enabled, each refused the nested mode. The Sway, Labwc and Mango reruns also confirmed unchanged native state after refusal. Advertised-mode preview and rollback remain pending for these five compositors.
+- Labwc 0.20.2, Mango 0.19.13 and Umbriel 1.0.0 (nightly build from 2026-12-08) listed two nested outputs and reported read-only by default. With editing enabled, each refused the nested mode. The Sway, Labwc and Mango reruns also confirmed unchanged native state after refusal. See the VM retest below for advertised-mode preview and rollback.
 - KWin started, but its KScreen client aborted. This run did not verify KDE inventory or the settings shortcut. Hyprland and dwl were not run in this round. The earlier Hyprland results are recorded below.
 - The batch ended the host session while it had access to the host user manager. The runner now requires a disposable VM, uses private compositor sockets and bus, and limits access to the guest user manager to the plugin timer commands.
 
@@ -21,10 +44,45 @@ The local run exercised the CLI. Panel, persistence and physical-display checks 
 - KWin and KScreen 6.8.4 passed two-output nested inventory and read-only capability. Noctalia 5.6.0 reported the plugin panel open, and the native KDE display settings launcher returned success.
 - The six wlroots backends also passed manual Restore and the independent 15-second timer on the connected VirtIO DRM output. Native IPC returned 1.0 → 1.25 → 1.0 for both cycles. This run used VirGL and a logind session on the VM's active text console. Earlier runs launched from SSH reached inventory but failed at the first mode or buffer commit. The successful DRM check used one connected output.
 
+## Niri two-display hardware testing
+
+On 2026-12-10, Niri 26.04 was tested through the plugin CLI on a physical laptop panel
+(`eDP-1`) and HDMI monitor (`HDMI-A-1`).
+
+- **Manual Restore and timer:** Native IPC showed HDMI-only (1920 × 1080, scale 1.0),
+  then eDP-only (1920 × 1200, scale 1.0), then the original HDMI-only layout.
+  The timer case returned to the baseline after about 15.6 seconds. The systemd journal
+  recorded the rollback service start, and native IPC confirmed recovery before the next
+  plugin CLI call.
+- **Independent change during preview:** With both outputs active, the preview moved eDP
+  from (1920, 0) to (1920, 64). Native IPC then moved HDMI from (0, 0) to (0, 64).
+  Restore returned eDP to (1920, 0) and kept HDMI at (0, 64). The test then restored
+  the original HDMI-only layout.
+- **HDMI unplug during preview:** After switching from HDMI-only to eDP-only, the HDMI cable
+  was unplugged before recovery. Native IPC showed eDP remained the only active output.
+  The plugin reported that HDMI was disconnected and that eDP was kept active because no
+  replacement was available. After reconnecting HDMI, native IPC confirmed the original
+  HDMI-only layout was restored.
+
+Panel interaction and closing Noctalia during a physical-display preview remain untested in this run.
+The nested panel and timer results are recorded separately below.
+
+### Hardware regression checklist
+
+Use a separate test seat with an internal panel (A), an external display (B), and an available TTY.
+For each test, record the Niri and Noctalia versions, both connector names, and the output of
+`niri msg --json outputs` before the preview, during it, and after recovery.
+
+- Start from A-only with B connected. Preview B-only and use **Restore**. Verify that A is active again
+  and B returns to its original disabled state. Repeat without confirming, close Noctalia, and query only
+  native IPC until the 15-second timer restores the layout.
+- Start from B-only. Preview A-only and unplug B before the timer expires. A must stay active,
+  and the plugin must report that it could not restore B.
+- Start with both displays active. Preview a move on A and move B through native IPC before selecting
+  **Restore**. Verify that A returns to its original position and B retains its new position.
+
 ## Rollback and hotplug regression checks
 
-- In an isolated Niri session with two outputs and a TTY available, preview swapping from A-only to B-only.
-  Disconnect A before the preview ends. B must stay on, and the plugin must report that it could not restore A.
 - Start Noctalia with the compositor client available only on the session PATH, not on the user manager PATH.
   Open a preview, close Noctalia, and verify that the timer restores the layout even if the user manager has environment from another compositor.
 - In a disposable Sway or Scroll session, replace the compositor at the same custom IPC socket during a preview.
@@ -43,8 +101,6 @@ The local run exercised the CLI. Panel, persistence and physical-display checks 
 - On Niri, preview 90°, 180° and 270° and compare the IPC readback with the displayed angle; cancel each.
   Then enable a previously disabled output and interrupt later placement steps. Rollback may disable
   that output only if its live state still matches a recorded intermediate state and another output is active.
-- Preview a move on display A and use native settings to move B before cancelling.
-  Rollback must leave the new position of B in place.
 - Start Niri with a separate active configuration. When the plugin is given a different KDL path or cannot verify
   the path, it must not write that file. For a verified save, check both the new reload and the result after restart.
 - On Labwc, Mango, or dwl, start Kanshi after applying a preview. If it prevents the plugin from restoring the
@@ -61,7 +117,7 @@ The local run exercised the CLI. Panel, persistence and physical-display checks 
 The automated tests use simulated compositor responses for these paths; repeat them on physical displays
 before treating the results as hardware verification.
 
-## Tested environment
+## Niri nested panel and persistence
 
 - Niri 26.04 on Linux Wayland, with a nested Winit output and a separate KDL tree.
 - Noctalia 5.6.0 in the nested session, with separate configuration, state, and plugin directories.
@@ -91,7 +147,8 @@ before treating the results as hardware verification.
 | Identify an enabled output | Passed. The native layer displayed the canvas number on the nested Niri output and disappeared after the timeout |
 | Validate a candidate with an output containing both `off` and `scale` | Passed |
 | Apply multi-output commands and resolve profile matches on real hardware | Pending |
-| Exercise monitor hotplug, VRR hardware, and Niri 25.11 | Pending |
+| Exercise monitor hotplug during rollback | Passed for HDMI unplug during an HDMI-only to eDP-only preview on physical Niri 26.04 |
+| Exercise VRR hardware and Niri 25.11 | Pending |
 
 The automated tests cover fractional geometry, exact refresh formatting, overlap, the last-output guard, multi-output command ordering, rollback failure isolation, stale timers, top-level includes, ambiguous identifiers, byte-preserving edits, backups, and invalid or concurrently changed configurations.
 
@@ -150,12 +207,12 @@ Use an isolated Sway session or keep a TTY available. The first implementation i
 | Stop Noctalia mid-preview and wait 15 seconds | The timer restores the layout without needing the panel; verify through `swaymsg -t get_outputs` |
 | Reapply a profile after a restart and toggle VRR on a capable output | Session settings and advertised capability are correct; the Sway config remains unchanged |
 
-The mocks exercise command ordering, rejection and rollback. They are not a live Sway or Scroll result.
+The disposable VM retest verified command execution, Restore, and timer rollback on one VirtIO DRM output.
 
 
 ## Scroll hardware testing (pending)
 
-Follow the Sway runtime checklist in a separate Scroll session using `scrollmsg -t get_outputs`. Check that the panel uses the Scroll profile list, and that a timeout can restore the layout after the panel closes. Test on a Scroll Wayland session with both the standard socket and a custom `SCROLLSOCK` if used. Check that the Scroll config remains unchanged and a saved profile can be reapplied after restart. Do not treat Sway results or these Scroll IPC fixtures as a live Scroll pass.
+Follow the Sway runtime checklist in a separate Scroll session using `scrollmsg -t get_outputs`. Check that the panel uses the Scroll profile list and that the timer restores the layout after the panel closes. Test with the standard socket and a custom `SCROLLSOCK` where applicable. After restart, compare the config byte for byte and reapply a saved profile. The disposable VM retest exercised Scroll separately from Sway on one VirtIO DRM output.
 
 
 ## Labwc hardware testing (pending)
@@ -170,7 +227,7 @@ Use `wlr-randr` 0.5 or newer, a laptop panel plus external monitor, and a spare 
 | Try editing with own Kanshi instance running, or unplug during a preview | Refuses concurrent ownership; reports interruption instead of silently keeping new settings |
 | Keep the layout, restart Labwc, then reapply a saved profile | Compositor config files are unchanged; the Noctalia preset remains available |
 
-The package JSON, command arguments and rollback were exercised with fixtures. Live Labwc and physical hardware remain untested.
+The disposable VM retest verified nested inventory and single-output VirtIO DRM rollback. Physical hardware testing is pending.
 
 
 ## Mango hardware testing (pending)
@@ -182,7 +239,7 @@ Use a Mango session with `wlr-randr` 0.5+ and a separate external monitor. Verif
 - Repeat with an asleep or disabled head and with Kanshi running: the plugin must decline before sending a protocol test. Confirm the panel does not offer output toggles or built-in switch presets.
 - Disconnect during a preview, then verify that the timer never crosses into a replacement Mango session. Inspect live modes with `wlr-randr --json`.
 
-Fixture tests are not evidence of a live Mango, hotplug, or hardware pass.
+The disposable VM retest verified nested inventory and single-output VirtIO DRM rollback. Physical hardware testing, including hotplug, is pending.
 
 
 ## dwl hardware testing (pending)
@@ -194,7 +251,7 @@ Use a stock build with its output-management protocol and `wlr-randr` 0.5+. If t
 - Sleep or disable one connected display before another preview. The plugin must refuse the batch before asking the compositor to test it.
 - Confirm a layout and restart dwl. Noctalia retains its own preset, but dwl still starts from its existing compiled configuration; no source file or binary changes.
 
-Fixture tests do not replace stock or patched dwl live testing.
+The disposable VM retest used stock dwl 0.9 for nested inventory and single-output VirtIO DRM rollback. Physical hardware and patched builds remain untested.
 
 
 ## KDE Plasma Wayland hardware testing (pending)
@@ -203,14 +260,4 @@ Use Plasma 6 Wayland with `kscreen-doctor`, and install the KScreen settings mod
 
 ## Adapter capability matrix
 
-These are implemented capabilities, not live test results for the latest build.
-
-| Session | Preview / keep | Plugin-side duplication | VRR |
-| --- | --- | --- | --- |
-| Niri | Preview; KDL persistence when verified | Window copy with wl-mirror | View current activity |
-| Hyprland | Preview and opt-in managed Lua | Native | Not edited |
-| Umbriel | Opt-in; session-only or managed TOML | Window copy with wl-mirror | Native policy selector |
-| Sway / Scroll | Session-only; separate saved profiles | Not implemented | Toggle when supported |
-| Labwc | Read-only by default; opt-in session preview | Not implemented | Not edited |
-| Mango / dwl | Read-only by default; opt-in preview for awake outputs | Not implemented | Not edited |
-| KDE Plasma Wayland | Read-only; open native Display Settings to edit | Inspect existing KDE duplication | Inspect configured policy |
+See the [compositor support matrix](../README.md#compositor-support) for preview, persistence, duplication, and VRR capabilities.

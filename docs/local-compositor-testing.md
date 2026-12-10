@@ -1,6 +1,6 @@
 # Local compositor testing
 
-Run the regression suite from the repository root. The suite includes fixture tests for all supported backends and a test that binds a local Unix socket. Install the Luau CLI to include the service and confirmation tests.
+Run the regression suite from the repository root in an environment that allows local Unix sockets. Put the Luau CLI on PATH to include the service and confirmation tests.
 
 ```sh
 python3 -m unittest discover -s tests -v
@@ -17,7 +17,9 @@ python3 scripts/compositor-smoke.py sway --test-vm --keep
 python3 scripts/compositor-smoke.py kde --test-vm
 ```
 
-The script starts a nested compositor with temporary XDG paths and a private session bus without service activation. It compares connector names with native IPC. It tests the read-only default where applicable, then checks a scale preview, explicit Restore, and the 15-second timer on writable backends with a usable mode. While waiting for the timer it queries native IPC only. A known unadvertised-mode rejection is checked for unchanged native output state and reported with a `SKIP` for preview and rollback. Use `--require-preview` to make skipped write coverage fail the run.
+The script starts a nested compositor with temporary XDG paths and a private session bus without service activation. It waits up to 30 seconds for inventory and compares the connector names with native IPC. For writable backends with a usable mode, it checks a scale preview, explicit Restore, and the 15-second timer. While waiting for the timer, it queries native IPC only. After recovery, it verifies that the plugin reports the original layout for every output.
+
+The runner checks the read-only default where applicable. If a known unadvertised mode blocks preview, it verifies that native output state stayed the same and reports `SKIP` for preview and rollback. Use `--require-preview` to make skipped write coverage fail the run for writable backends.
 
 `--outputs 1` or `--outputs 2` sets the minimum number of outputs. The wlroots launchers also use it as their nested output count. `--keep` retains the temporary directory after a successful run. A failed run prints its compositor log path. Add `--launch COMMAND ARG...` as the last option to override the launch command for a local build.
 

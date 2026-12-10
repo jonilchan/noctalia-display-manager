@@ -1,8 +1,12 @@
 # Display backend architecture
 
-1. **Noctalia UI** (`ui/`) renders displays and sends the existing JSON actions through `display_manager.py`. It reads the normalized output model, `capabilities.mirrorMode`, and `profileFile`; it does not select a compositor or construct its commands.
-2. **Shared display service** (`backend/display_manager.py`, `state.py`, `interface.py`) validates edits, serializes preview/keep/restore, reconciles the observed state, and owns the 15-second timeout. The timer runs a private copy of the backend with the original compositor's endpoints and environment. Reused socket paths do not authorize writes to a replacement process. Rollback compares the pre-preview, preview and live values, preserving changes made independently of that preview. Niri records its intermediate position commands before sending them so a partial move can be undone. Preview IPC shares an absolute deadline; rollback itself runs separately without the expired preview budget.
-3. **Compositor adapters** implement `DisplayBackend`. Niri (`niri.py`) uses IPC, KDL and a `wl-mirror` fallback; Hyprland (`hyprland_adapter.py`, `hyprland.py`) uses native duplication and a separate managed Lua file. The registry lives in `backends.py`.
+1. **Noctalia UI** renders the normalized output model and uses capability flags to choose which controls to show. `ui/service.luau` sends JSON actions through the stable `display_manager.py` CLI.
+2. **Transactions** in `backend/display_manager.py` validate drafts against the current layout, serialize preview, Keep, and Restore, and arm the 15-second systemd rollback timer before applying edits. `backend/state.py` defines the normalized layout and the merge used to preserve independent edits during rollback.
+3. **Adapters** are selected in `backend/backends.py`. Read-only sessions implement `OutputReader`. Writable sessions implement `DisplayBackend` and own native IPC, layout application, and managed configuration updates.
+
+The timer runs a staged backend copy with the original compositor's endpoints and environment. Endpoint identity guards against a replacement process reusing a socket path. Preview IPC shares one deadline. Rollback runs with its own budget and compares the original, previewed, and live layouts. Niri records planned intermediate writes and the observed state after enabling an output so it can recover from a partially applied change.
+
+Layout profiles use per-compositor files in Noctalia's plugin data directory. `backend/profiles.py` locks updates and checks profile revisions. A profile provides input to a new preview, while adapter persistence controls the compositor's startup layout.
 
 ## Adding an adapter
 

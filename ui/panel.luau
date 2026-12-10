@@ -885,7 +885,8 @@ render = function()
   elseif not readOnly then
     local tabs = {}
     for _, name in ipairs({ "arrangement", "displays", "profiles", "mirror" }) do
-      table.insert(tabs, ui.button({ text = tr(name), flexGrow = name == "displays" and 1.35 or 1, controlSize = "sm",
+      local wideTab = name == "arrangement" or name == "displays"
+      table.insert(tabs, ui.button({ text = tr(name), flexGrow = wideTab and 1.35 or 1, controlSize = "sm",
         variant = tab == name and "secondary" or "ghost", selected = tab == name,
         enabled = not busy, onClick = function()
           tab, localError = name, nil; render()
