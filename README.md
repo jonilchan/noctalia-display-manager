@@ -2,6 +2,59 @@
 
 Inspect and arrange Wayland displays from Noctalia. On backends that allow editing, you can preview modes, refresh rates, scale, rotation and placement before keeping a change. Unconfirmed previews begin rollback when the 15-second window expires.
 
+## Plugin
+
+| Field | ID |
+| --- | --- |
+| Plugin | `jonilchan/noctalia-display-manager` |
+| Panel | `panel` |
+| Bar widget | `widget` |
+| Control Center shortcut | `open` |
+| Background service | `service` |
+| Display identification layer | `identify` |
+| Preview confirmation layer | `confirm` |
+
+## Requirements
+
+- Noctalia 5 with plugin API 43 or newer in a supported Wayland session.
+- `python3` 3.10 or newer for the display backend. Umbriel configuration saves require Python 3.11 or newer.
+- `systemd-run` and `systemctl` with a running systemd user manager for preview rollback.
+- Pillow for the draggable arrangement canvas (`python3-pillow` on Fedora).
+- `wl-mirror` 0.18 or newer to duplicate a display on Niri or Umbriel.
+
+See [compositor setup](docs/setup.md) for native clients and editing opt-ins.
+
+## Usage
+
+### Install
+
+Add the directory **containing** your `noctalia-display-manager` checkout as a local source:
+
+```sh
+noctalia msg plugins source add display-dev path /path/to/parent-directory
+noctalia msg plugins enable jonilchan/noctalia-display-manager
+```
+
+Alternatively, put the checkout in `$XDG_DATA_HOME/noctalia/plugins/noctalia-display-manager` (typically under `~/.local/share`) and enable it in **Settings → Plugins**.
+
+### Open the panel
+
+```sh
+noctalia msg panel-toggle jonilchan/noctalia-display-manager:panel
+```
+
+To open it from the bar, add **Noctalia Display Manager** under **Settings → Bar → Widgets → Add Widget**, or use `"jonilchan/noctalia-display-manager:widget"` in your bar configuration. To open it from Control Center, add the **Display Manager** shortcut in its settings. Both entries toggle the same panel.
+
+### Use the panel
+
+- **Arrangement:** Drag displays or edit their coordinates. Edges snap and overlapping placements are rejected. **Identify** shows the display numbers on-screen.
+- **Display Settings:** Choose an advertised mode and adjust the controls available on your backend. Read-only backends present the detected state instead.
+- **Apply:** Start a 15-second preview. Choose **Keep and save** if your backend supports persistence, or **Keep for this session** if it does not. **Restore** cancels immediately. The systemd timer can revert the preview even after Noctalia closes.
+- **Profiles:** On editable backends, save layouts in Noctalia and preview them before applying. Built-in screen-switching presets appear only when that backend can enable and disable outputs.
+- **Duplicate:** On Niri and Umbriel, `wl-mirror` puts a fullscreen copy on each target; switching its workspace can hide it. On Hyprland, apply and confirm a native mirror layout. KDE shows existing duplication without changing it.
+
+The panel follows Noctalia’s interface language and falls back to English. Select Simplified Chinese in Noctalia’s settings for Chinese labels.
+
 ![Arrangement tab with two test displays](docs/screenshots/panel.png)
 
 [Display Settings](docs/screenshots/settings.png) · [Preview countdown](docs/screenshots/preview.png) · [Identify overlay](docs/screenshots/identify.png)
@@ -17,36 +70,16 @@ Inspect and arrange Wayland displays from Noctalia. On backends that allow editi
 | [Scroll](docs/setup.md#use-sway-or-scroll-displays) | Session-only editing; profiles separate from Sway | No | Toggle on supported outputs |
 | [Labwc](docs/setup.md#use-labwc-displays) | Read-only by default; opt in to session edits | No | No editing |
 | [Mango](docs/setup.md#use-mango-displays) | Read-only by default; opt-in session edits for awake outputs | No | No editing |
-| [dwl](docs/setup.md#use-dwl-displays) | Read-only by default; opt-in session edits for awake outputs | No | No editing |
+| [dwl](docs/setup.md#use-dwl-displays) | Read-only by default; opt in to session edits for awake outputs | No | No editing |
 | [KDE Plasma Wayland](docs/setup.md#use-kde-plasma-wayland) | Read-only; opens native Display Settings | Inspect existing duplication | Inspect configured policy |
 
-This table describes implemented capabilities, not live results for the latest build. See the [hardware testing checklist](docs/verification.md#adapter-capability-matrix) for what still needs hardware testing.
+See [verification results and hardware checklists](docs/verification.md) for tested versions, output types, and remaining coverage.
 
-## Install
+## Notes
 
-Use Noctalia 5 with plugin API 43 or newer. Use Python 3.10+ and the systemd user commands `systemd-run` and `systemctl`; the timer uses the systemd user session. Install Pillow for the draggable canvas (`python3-pillow` on Fedora), and `wl-mirror` 0.18 or newer for window duplication on Niri or Umbriel. See [compositor setup](docs/setup.md) for per-backend dependencies and opt-ins.
+Noctalia starts the background service and opens the overlays when needed. **Identify** shows the display numbers. Changes to the enabled outputs and saved-profile previews can open a floating confirmation on the active displays.
 
-Add the directory **containing** your `noctalia-display-manager` checkout as a local source:
-
-```sh
-noctalia msg plugins source add display-dev path /path/to/parent-directory
-noctalia msg plugins enable jonilchan/noctalia-display-manager
-noctalia msg panel-toggle jonilchan/noctalia-display-manager:panel
-```
-
-Alternatively, put the checkout in `$XDG_DATA_HOME/noctalia/plugins/noctalia-display-manager` (typically under `~/.local/share`) and enable it in **Settings → Plugins**.
-
-Add **Noctalia Display Manager** via **Settings → Bar → Widgets → Add Widget**, or use `"jonilchan/noctalia-display-manager:widget"` in your bar configuration. You can also add **Display Manager** as a Control Center shortcut.
-
-## Use the panel
-
-- **Arrangement:** Drag displays or edit their coordinates. Edges snap and overlapping placements are rejected. **Identify** shows the display numbers on-screen.
-- **Display Settings:** Choose an advertised mode and adjust the controls available on your backend. Read-only backends present the detected state instead.
-- **Apply:** Start a 15-second preview. Choose **Keep and save** if your backend supports persistence, or **Keep for this session** if it does not. **Restore** cancels immediately. The systemd timer can revert the preview even after Noctalia closes.
-- **Profiles:** On editable backends, save layouts in Noctalia and preview them before applying. Built-in screen-switching presets appear only when that backend can enable and disable outputs.
-- **Duplicate:** On Niri and Umbriel, `wl-mirror` puts a fullscreen copy on each target; switching its workspace can hide it. On Hyprland, apply and confirm a native mirror layout. KDE shows existing duplication without changing it.
-
-The panel follows Noctalia’s interface language. English is the fallback; select Simplified Chinese in Noctalia’s settings for Chinese labels.
+Saved profiles live in Noctalia's plugin data directory. Preview and rollback state live in `XDG_RUNTIME_DIR`. Keeping a preview writes compositor settings only when the adapter offers **Keep and save**. See [configuration storage](docs/setup.md#where-configuration-is-stored) for details.
 
 ## Development
 
@@ -60,6 +93,6 @@ python3 -m unittest discover -s tests -v
 noctalia plugins lint .
 ```
 
-See [backend architecture](docs/display-backends.md), [local compositor testing](docs/local-compositor-testing.md), and [verification](docs/verification.md) before adding another adapter. Follow the upstream translation workflow for community submissions.
+Put the Luau CLI on PATH for the service and confirmation tests. The suite also requires local Unix sockets. See [backend architecture](docs/display-backends.md), [local compositor testing](docs/local-compositor-testing.md), and [verification](docs/verification.md) before changing an adapter. Follow the upstream translation workflow for community submissions.
 
 [MIT license](LICENSE).

@@ -32,7 +32,7 @@ Add `require("noctalia-displays")` at the end of your main Hyprland Lua configur
 
 ## Use Umbriel displays
 
-Run Noctalia inside the Umbriel session. Output inventory is read-only by default. To enable edits, install `wlr-randr` and start Noctalia with `NOCTALIA_UMBRIEL_EDIT=1` in the same standard Wayland session as Umbriel. The plugin previews changes and restores them if canceled or left unconfirmed for 15 seconds. Without an include, **Keep for this session** never writes Umbriel's config. Wake sleeping displays before changing the layout.
+Run Noctalia inside the Umbriel session. Output inventory is read-only by default. To enable edits, install `wlr-randr` and start Noctalia with `NOCTALIA_UMBRIEL_EDIT=1`. Editing requires the standard Umbriel IPC socket for the named `WAYLAND_DISPLAY` in `XDG_RUNTIME_DIR`. Wake sleeping displays before changing the layout. Without a managed include, **Keep for this session** applies only to the running compositor.
 
 For persistence, with Python 3.11 or newer, create a new dedicated `noctalia-displays.toml` containing the following first line:
 
@@ -44,7 +44,7 @@ List it in the active Umbriel configuration's `[include.optional]` files and set
 
 On outputs that expose VRR, **Display Settings** can choose Off, Always, Fullscreen on the active workspace, or Fullscreen on any workspace. The current adaptive-sync activity is shown separately. Preview uses only that output's scoped Umbriel runtime override; managed saves validate and persist the policy before removing the temporary override.
 
-Install `wl-mirror` for **Duplicate**. The plugin verifies a visible fullscreen window on each selected target before keeping its process. This is not native mirroring: changing workspaces may hide the copy. Custom modes and DPMS editing are not managed. Umbriel still needs live session acceptance.
+Install `wl-mirror` for **Duplicate**. The plugin verifies a visible fullscreen copy on each selected target before keeping its process. Changing workspaces may hide the copy. See the [Umbriel hardware checklist](verification.md#umbriel-hardware-testing-pending) for remaining checks.
 
 ## Use Sway or Scroll displays
 
@@ -80,6 +80,6 @@ Start Noctalia inside a Plasma 6 Wayland session with `kscreen-doctor` available
 - Where saving to a configuration file is supported, the plugin backs up the managed file before replacing it. It leaves the main Hyprland Lua file and main Umbriel TOML file alone.
 - Preview and rollback use a private session directory in `XDG_RUNTIME_DIR`. The timer is bound to the compositor instance that started the preview. If the original compositor is gone, it will not change its replacement. On the original compositor, rollback preserves independent layout changes made after preview. If a driver or compositor stops responding, recovery may require a TTY.
 
-If a Niri rollback itself fails partway, reopen the panel and use **Retry rollback** when offered. The retry is available for two minutes, only for the original compositor instance, and it preserves unrelated layout changes. Starting a new preview supersedes it.
+If rollback reports a retryable failure, reopen the panel and use **Retry rollback** when offered. The two-minute retry window applies to the original compositor instance. Retry preserves unrelated layout changes. Starting a new preview supersedes it.
 
 See [verification](verification.md) for the hardware checklist.

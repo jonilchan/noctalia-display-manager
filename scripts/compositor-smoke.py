@@ -6,10 +6,10 @@ import json
 import math
 import os
 from pathlib import Path
+import select
 import shlex
 import shutil
 import signal
-import select
 import subprocess
 import sys
 import tempfile
@@ -46,8 +46,8 @@ INHERITED = {
 }
 
 
-def run(command, env):
-    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=8)
+def run(command, env, *, timeout=8):
+    result = subprocess.run(command, env=env, capture_output=True, text=True, timeout=timeout)
     if result.returncode:
         raise ValueError(result.stderr.strip() or result.stdout.strip() or f"{command[0]} exited {result.returncode}")
     return result.stdout
@@ -94,7 +94,8 @@ def launch_command(name, root, env):
 
 def ready(name, runtime, env, process):
     last_error = "Waiting for Wayland and compositor IPC sockets"
-    for _ in range(50):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
         require(process.poll() is None, f"Compositor exited with code {process.returncode}")
         displays = [path for path in runtime.glob("wayland-*") if path.is_socket() and not path.is_symlink()]
         require(len(displays) <= 1, "Ambiguous inner Wayland display")
@@ -114,14 +115,18 @@ def ready(name, runtime, env, process):
                 if paths:
                     client[variable] = paths[0].parent.name if name == "hyprland" else str(paths[0])
             try:
-                view = json.loads(run((*CLI, "view"), client))
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                view = json.loads(run((*CLI, "view"), client, timeout=min(8, remaining)))
                 require(view["compositor"] == name, f"Expected {name}, got {view['compositor']}")
                 if view["detected"]:
                     return client, view
+                last_error = f"{name} did not report any outputs"
             except (ValueError, subprocess.TimeoutExpired) as error:
                 last_error = str(error)
         time.sleep(.2)
-    raise ValueError(last_error)
+    raise ValueError(f"{name} startup timed out: {last_error}")
 
 
 def native_outputs(name, env):
@@ -156,6 +161,8 @@ def verify(name, env, view, count, require_preview, *, enroll_hyprland=False):
         managed = Path(env["XDG_CONFIG_HOME"]) / "hypr" / "noctalia-displays.lua"
         managed.write_text(run((*CLI, "hypr-template"), env))
         run(("hyprctl", "reload"), env)
+        view = json.loads(run((*CLI, "view"), env))
+    require(not view["pending"], "Finish the existing display preview before running a smoke test")
 
     current = view["current"]
     enabled = [key for key, state in current.items() if state["enabled"]]
@@ -212,6 +219,10 @@ def verify(name, env, view, count, require_preview, *, enroll_hyprland=False):
             status = json.loads(run((*CLI, "view"), env))
             require(not status["pending"] and status["status"] == "restored",
                     f"Unexpected status after {action}: {status['status']}")
+            restored = status["current"]
+            changed = sorted(key for key in current.keys() | restored.keys()
+                             if current.get(key) != restored.get(key))
+            require(not changed, f"{action} did not restore the original layout on {', '.join(changed)}")
             pending_id = None
             print(f"PASS {name} {action} ({output} scale {before:g} -> {after:g} -> {before:g})", flush=True)
     finally:
@@ -360,5 +371,5 @@ def stop(process):
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except (KeyError, OSError, ValueError) as error:
+    except (KeyError, OSError, ValueError, subprocess.TimeoutExpired) as error:
         sys.exit(f"FAIL: {error}")
